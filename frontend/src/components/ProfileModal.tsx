@@ -139,7 +139,7 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'profile' }
 
   return (
     <div 
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="profile-modal-title"
@@ -162,22 +162,22 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'profile' }
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.96, y: 8 }}
         transition={{ type: 'spring', damping: 28, stiffness: 350 }}
-        className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-10 flex flex-col max-h-[90vh] outline-none"
+        className="relative w-full max-w-4xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-10 flex flex-col max-h-[92vh] sm:max-h-[90vh] outline-none"
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-white">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white flex items-center justify-center shadow-xs">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-white">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 shrink-0 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white flex items-center justify-center shadow-xs">
               <Sparkles className="w-4 h-4" />
             </div>
-            <div>
-              <h2 id="profile-modal-title" className="text-base font-bold text-slate-900">Account &amp; System Preferences</h2>
-              <p id="profile-modal-desc" className="text-xs text-slate-500">Manage your recruiter identity, screening thresholds, and security</p>
+            <div className="min-w-0">
+              <h2 id="profile-modal-title" className="text-sm sm:text-base font-bold text-slate-900 truncate">Account &amp; System Preferences</h2>
+              <p id="profile-modal-desc" className="text-xs text-slate-500 truncate">Manage your recruiter identity, screening thresholds, and security</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+            className="p-1.5 shrink-0 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
             aria-label="Close profile settings modal"
           >
             <X className="w-5 h-5" />
@@ -185,8 +185,8 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'profile' }
         </div>
 
         {/* Segmented Tab Navigation with Spring Glide */}
-        <div className="px-6 py-3 bg-slate-50 border-b border-slate-200">
-          <div className="flex bg-slate-200/70 p-1 rounded-xl relative gap-1">
+        <div className="px-4 sm:px-6 py-2.5 sm:py-3 bg-slate-50 border-b border-slate-200">
+          <div className="flex bg-slate-200/70 p-1 rounded-xl relative gap-1 overflow-x-auto">
             {[
               { id: 'profile', label: 'Profile & Info', icon: User },
               { id: 'preferences', label: 'AI & Screening', icon: Sliders },
@@ -201,7 +201,7 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'profile' }
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id as ProfileTabType)}
-                  className={`flex-1 relative py-2 px-3 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer z-10 select-none ${
+                  className={`flex-1 min-w-fit whitespace-nowrap relative py-2 px-2.5 sm:px-3 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer z-10 select-none ${
                     isActive ? 'text-slate-900 font-bold' : 'text-slate-500 hover:text-slate-800'
                   }`}
                 >
@@ -212,7 +212,7 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'profile' }
                       className="absolute inset-0 bg-white rounded-lg shadow-sm border border-slate-200/80 -z-10"
                     />
                   )}
-                  <Icon className={`w-3.5 h-3.5 transition-colors ${isActive ? 'text-brand-primary' : 'text-slate-400'}`} />
+                  <Icon className={`w-3.5 h-3.5 shrink-0 transition-colors ${isActive ? 'text-brand-primary' : 'text-slate-400'}`} />
                   <span className="hidden sm:inline">{tab.label}</span>
                   <span className="sm:hidden">{tab.label.split(' ')[0]}</span>
                 </button>
@@ -222,7 +222,7 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'profile' }
         </div>
 
         {/* Modal Body: Animated Tab Transition to Decomposed Subcomponents (ARCH-8) */}
-        <div className="flex-1 overflow-y-auto p-6 custom-scrollbar bg-slate-50/30">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 custom-scrollbar bg-slate-50/30">
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}

@@ -171,7 +171,7 @@ export const BillingTab: React.FC = () => {
       )}
 
       {/* Overview Card: Active Plan & Credits Balance */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs">
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-6 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-100">
           <div>
             <div className="flex items-center gap-2">
@@ -244,7 +244,7 @@ export const BillingTab: React.FC = () => {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {TIERS.map((tier) => {
             const isCurrent = currentPlan.toLowerCase() === tier.id.toLowerCase();
             const isUpgrading = upgradingPlan === tier.id;
@@ -252,7 +252,7 @@ export const BillingTab: React.FC = () => {
             return (
               <div
                 key={tier.id}
-                className={`relative bg-white rounded-2xl border p-5 flex flex-col justify-between transition-all ${
+                className={`relative bg-white rounded-2xl border p-4 sm:p-5 flex flex-col justify-between transition-all ${
                   tier.featured
                     ? 'border-brand-primary shadow-sm ring-1 ring-brand-primary/20'
                     : 'border-slate-200/80 hover:border-slate-300'
@@ -265,14 +265,14 @@ export const BillingTab: React.FC = () => {
                 )}
 
                 <div>
-                  <div className="flex justify-between items-baseline">
+                  <div className="flex justify-between items-baseline gap-2">
                     <h4 className="font-bold text-slate-900 text-sm">{tier.name}</h4>
-                    <span className="text-xs text-slate-400">{tier.priceUsd}/mo</span>
+                    <span className="text-xs text-slate-400 shrink-0 whitespace-nowrap">{tier.priceUsd}/mo</span>
                   </div>
 
-                  <div className="mt-3 flex items-baseline gap-1">
+                  <div className="mt-3 flex items-baseline gap-1 flex-wrap">
                     <span className="text-2xl font-black text-slate-900">{tier.priceInr}</span>
-                    <span className="text-xs text-slate-500 font-medium">/month</span>
+                    <span className="text-xs text-slate-500 font-medium whitespace-nowrap">/month</span>
                   </div>
                   <p className="text-[11px] text-brand-primary font-semibold mt-1">
                     +{tier.quota} candidate evaluations/mo
@@ -320,7 +320,7 @@ export const BillingTab: React.FC = () => {
       </div>
 
       {/* Credit Ledger / Audit History */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs">
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-6 shadow-xs">
         <div className="flex items-center gap-2 mb-4">
           <Receipt className="w-4 h-4 text-brand-primary" />
           <h3 className="text-sm font-bold text-slate-900">Credit Audit Ledger</h3>
@@ -331,12 +331,12 @@ export const BillingTab: React.FC = () => {
         ) : (
           <div className="divide-y divide-slate-100 max-h-48 overflow-y-auto custom-scrollbar">
             {transactions.slice(0, 10).map((tx) => (
-              <div key={tx.id} className="py-2.5 flex items-center justify-between text-xs">
-                <div>
-                  <p className="font-medium text-slate-800">{tx.reason}</p>
+              <div key={tx.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                <div className="min-w-0">
+                  <p className="font-medium text-slate-800 truncate">{tx.reason}</p>
                   <p className="text-[10px] text-slate-400">{new Date(tx.created_at).toLocaleString()}</p>
                 </div>
-                <div className="text-right">
+                <div className="text-right shrink-0">
                   <span
                     className={`font-bold ${
                       tx.amount > 0 ? 'text-emerald-600' : 'text-slate-600'
