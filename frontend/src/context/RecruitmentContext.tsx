@@ -43,6 +43,62 @@ export interface StageHistoryEntry {
   at: string;
 }
 
+export interface RubricWeights {
+  technical: number;
+  experience: number;
+  architecture: number;
+  leadership: number;
+  education: number;
+}
+
+export interface KnockoutRules {
+  min_experience_years: number | null;
+  must_have_skills: string[];
+  location_keywords: string[];
+  min_match_score: number | null;
+}
+
+export interface KnockoutCheck {
+  rule: 'min_experience_years' | 'must_have_skills' | 'location_keywords' | 'min_match_score';
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface KnockoutEvaluation {
+  status: 'passed' | 'flagged';
+  passed: boolean;
+  checks: KnockoutCheck[];
+  failed_reasons: string[];
+}
+
+export interface ScoreBreakdown {
+  technical_score: number;
+  experience_score: number;
+  architecture_score: number;
+  leadership_score: number;
+  education_score: number;
+  total_score: number;
+  weights?: RubricWeights;
+}
+
+export interface SkillEvidenceSnippet {
+  skill: string;
+  matched_term: string;
+  excerpt: string;
+  char_start: number;
+  char_end: number;
+}
+
+export interface RubricRevision {
+  version: number;
+  at: string;
+  actor: string;
+  weights: RubricWeights;
+  knockout_rules: KnockoutRules;
+  note: string | null;
+}
+
 export interface Candidate {
   candidate_id: string;
   name: string;
@@ -71,6 +127,10 @@ export interface Candidate {
   stage_history?: StageHistoryEntry[];
   rejection_reason?: string | null;
   status_updated_at?: string | null;
+  score_breakdown?: ScoreBreakdown | null;
+  knockout_evaluation?: KnockoutEvaluation | null;
+  skill_evidence?: SkillEvidenceSnippet[];
+  rubric_version?: number | null;
 }
 
 export interface JobDescription {
@@ -91,6 +151,11 @@ export interface JobDescription {
   benefits?: string[];
   industry?: string;
   summary?: string;
+  rubric_weights?: RubricWeights;
+  knockout_rules?: KnockoutRules;
+  rubric_version?: number;
+  rubric_updated_at?: string;
+  rubric_history?: RubricRevision[];
 }
 
 export interface InterviewPrepQuestion {

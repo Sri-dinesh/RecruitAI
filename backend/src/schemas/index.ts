@@ -19,5 +19,6 @@ export * from './jd.js';
 export * from './payment.js';
 export * from './privacy.js';
 export * from './reports.js';
+export * from './rubric.js';
 export * from './sessions.js';
 export * from './user.js';

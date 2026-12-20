@@ -27,6 +27,7 @@ import { createMetricsRouter } from './metrics.js';
 import { createPaymentsRouter } from './payments.js';
 import { createPrivacyRouter } from './privacy.js';
 import { createReportsRouter } from './reports.js';
+import { createRubricRouter } from './rubric.js';
 import { createSessionsRouter } from './sessions.js';
 import { createUsersRouter } from './users.js';
 
@@ -163,6 +164,14 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
   );
   router.use(
     '/sessions',
+    createRubricRouter({
+      ...(options.config === undefined ? {} : { config: options.config }),
+      auth: authed,
+      ...storeOptions,
+    }),
+  );
+  router.use(
+    '/sessions',
     createSessionsRouter({
       ...(options.config === undefined ? {} : { config: options.config }),
       auth: authed,
@@ -232,7 +241,6 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
       ...(options.evaluationService === undefined
         ? {}
         : { evaluationService: options.evaluationService }),
-      ...(options.paymentService === undefined ? {} : { paymentService: options.paymentService }),
     }),
   );
   return router;

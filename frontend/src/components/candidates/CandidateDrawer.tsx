@@ -4,9 +4,9 @@ import React, { useRef, useState } from 'react';
 import { 
   X, Sparkles, Star, Briefcase, GraduationCap, MapPin, 
   Mail, Phone, ExternalLink, Award, CheckCircle2, XCircle, 
-  Send, Calendar, AlertTriangle, FileText, MessageSquare, History
+  Send, Calendar, AlertTriangle, FileText, MessageSquare, History, ShieldAlert, ShieldCheck
 } from 'lucide-react';
-import { useRecruitment, Candidate, type InterviewPrepKit } from '@/context/RecruitmentContext';
+import { useRecruitment, Candidate, type InterviewPrepKit, type RubricWeights } from '@/context/RecruitmentContext';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import Link from 'next/link';
 import { getStageMeta, PIPELINE_STAGE_LIST } from './stageMeta';
@@ -40,6 +40,7 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
   const [isSavingNote, setIsSavingNote] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
   const [showRejectModal, setShowRejectModal] = useState(false);
+  const [selectedEvidenceSkill, setSelectedEvidenceSkill] = useState<string | null>(null);
   const [prepKitState, setPrepKitState] = useState<{
     isOpen: boolean;
     kit: InterviewPrepKit | null;
@@ -67,6 +68,41 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
   const notesData = evalNotes[candidateId] || { tech: 0, comm: 0, notes: '' };
   const recruiterNotes = activeCandidate.recruiter_notes ?? [];
   const stageHistory = activeCandidate.stage_history ?? [];
+  const breakdown = activeCandidate.score_breakdown ?? null;
+  const knockoutEval = activeCandidate.knockout_evaluation ?? null;
+  const skillEvidence = activeCandidate.skill_evidence ?? [];
+  const evidenceWeights: RubricWeights = breakdown?.weights ?? {
+    technical: 35,
+    experience: 25,
+    architecture: 15,
+    leadership: 15,
+    education: 10,
+  };
+  const evidenceBySkill = new Map<string, typeof skillEvidence>();
+  for (const snippet of skillEvidence) {
+    const key = snippet.skill.toLowerCase();
+    const list = evidenceBySkill.get(key) ?? [];
+    list.push(snippet);
+    evidenceBySkill.set(key, list);
+  }
+  const activeEvidence = selectedEvidenceSkill
+    ? (evidenceBySkill.get(selectedEvidenceSkill.toLowerCase()) ?? [])
+    : [];
+
+  const renderHighlightedExcerpt = (excerpt: string, term: string) => {
+    if (!term) return excerpt;
+    const idx = excerpt.toLowerCase().indexOf(term.toLowerCase());
+    if (idx === -1) return excerpt;
+    return (
+      <>
+        {excerpt.slice(0, idx)}
+        <mark className="bg-amber-200/80 text-slate-900 rounded px-0.5 font-semibold">
+          {excerpt.slice(idx, idx + term.length)}
+        </mark>
+        {excerpt.slice(idx + term.length)}
+      </>
+    );
+  };
 
   const handleSubmitRecruiterNote = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -192,6 +228,105 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
             </div>
           </div>
 
+          {/* 5-Pillar Score Breakdown & Knockout Gate Status */}
+          {(breakdown || knockoutEval) && (
+            <div className="space-y-3">
+              {knockoutEval && knockoutEval.checks.length > 0 && (
+                <div
+                  className={`p-4 rounded-2xl border space-y-2.5 ${
+                    knockoutEval.passed
+                      ? 'bg-emerald-50/60 border-emerald-200'
+                      : 'bg-amber-50/80 border-amber-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 ${
+                        knockoutEval.passed ? 'text-emerald-800' : 'text-amber-800'
+                      }`}
+                    >
+                      {knockoutEval.passed ? (
+                        <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                      ) : (
+                        <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
+                      )}
+                      {knockoutEval.passed
+                        ? 'All Knockout Gates Passed'
+                        : 'Flagged for Human Review'}
+                    </span>
+                    {!knockoutEval.passed && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/80 text-amber-800 border border-amber-300">
+                        Not Auto-Rejected
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    {knockoutEval.checks.map((check, idx) => (
+                      <div
+                        key={`${check.rule}-${idx}`}
+                        className="flex items-start gap-2 text-xs bg-white/80 px-3 py-1.5 rounded-xl border border-slate-200/70"
+                      >
+                        <span
+                          className={`font-black shrink-0 ${
+                            check.passed ? 'text-emerald-600' : 'text-amber-600'
+                          }`}
+                        >
+                          {check.passed ? '✓' : '⚠'}
+                        </span>
+                        <div className="min-w-0">
+                          <span className="font-bold text-slate-800">{check.label}: </span>
+                          <span className="text-slate-600">{check.detail}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {breakdown && (
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                      Weighted 5-Pillar Breakdown
+                    </h4>
+                    {activeCandidate.rubric_version && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-700">
+                        Rubric v{activeCandidate.rubric_version}
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    {[
+                      { label: 'Technical Stack', score: breakdown.technical_score, max: evidenceWeights.technical, color: 'bg-indigo-600' },
+                      { label: 'Experience Fit', score: breakdown.experience_score, max: evidenceWeights.experience, color: 'bg-purple-600' },
+                      { label: 'Architecture', score: breakdown.architecture_score, max: evidenceWeights.architecture, color: 'bg-cyan-600' },
+                      { label: 'Leadership & Comms', score: breakdown.leadership_score, max: evidenceWeights.leadership, color: 'bg-emerald-600' },
+                      { label: 'Education & Creds', score: breakdown.education_score, max: evidenceWeights.education, color: 'bg-amber-500' },
+                    ].map((row) => {
+                      const pct = row.max > 0 ? Math.min(100, Math.round((row.score / row.max) * 100)) : 0;
+                      return (
+                        <div key={row.label} className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-semibold text-slate-700">{row.label}</span>
+                            <span className="font-mono font-bold text-slate-900">
+                              {row.score} / {row.max} pts
+                            </span>
+                          </div>
+                          <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                            <div
+                              style={{ width: `${pct}%` }}
+                              className={`h-full ${row.color} rounded-full transition-all`}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Contact Details (With PII Masking) */}
           <div className="p-4 bg-white border border-slate-200 rounded-2xl space-y-2">
             <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Candidate Contact Information</h4>
@@ -293,18 +428,65 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {(activeCandidate.matched_skills || activeCandidate.skills || []).length > 0 ? (
-                  (activeCandidate.matched_skills || activeCandidate.skills || []).map((skill, idx) => (
-                    <span 
-                      key={idx} 
-                      className="bg-emerald-50 text-emerald-700 text-xs px-2.5 py-1 rounded-lg border border-emerald-200 font-medium"
-                    >
-                      ✓ {skill}
-                    </span>
-                  ))
+                  (activeCandidate.matched_skills || activeCandidate.skills || []).map((skill, idx) => {
+                    const hasEvidence = evidenceBySkill.has(skill.toLowerCase());
+                    const isSelected = selectedEvidenceSkill?.toLowerCase() === skill.toLowerCase();
+                    if (hasEvidence) {
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() =>
+                            setSelectedEvidenceSkill(isSelected ? null : skill)
+                          }
+                          title="Click to inspect verbatim resume evidence"
+                          className={`text-xs px-2.5 py-1 rounded-lg border font-medium transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:border-emerald-400'
+                          }`}
+                        >
+                          ✓ {skill} · cite
+                        </button>
+                      );
+                    }
+                    return (
+                      <span
+                        key={idx}
+                        className="bg-emerald-50 text-emerald-700 text-xs px-2.5 py-1 rounded-lg border border-emerald-200 font-medium"
+                      >
+                        ✓ {skill}
+                      </span>
+                    );
+                  })
                 ) : (
                   <span className="text-xs text-slate-400 italic">No direct competency matches parsed</span>
                 )}
               </div>
+              {activeEvidence.length > 0 && (
+                <div className="mt-2 p-3 rounded-xl bg-amber-50/60 border border-amber-200 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
+                      Resume Evidence for {selectedEvidenceSkill}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedEvidenceSkill(null)}
+                      className="text-[10px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      Hide
+                    </button>
+                  </div>
+                  {activeEvidence.map((snippet, idx) => (
+                    <blockquote
+                      key={`${snippet.char_start}-${idx}`}
+                      className="text-[11px] text-slate-700 leading-relaxed bg-white border border-amber-200/80 rounded-lg px-2.5 py-2 italic"
+                    >
+                      &ldquo;{renderHighlightedExcerpt(snippet.excerpt, snippet.matched_term)}&rdquo;
+                    </blockquote>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Skill Gaps */}
@@ -373,35 +555,7 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
             <div className="flex flex-wrap gap-1.5">
               {PIPELINE_STAGE_LIST.map((stage) => {
                 const isActive = currentStatus === stage.id;
-                const handleGenerateDrawerPrepKit = async () => {
-    setPrepKitState({ isOpen: true, kit: null, isLoading: true });
-    try {
-      const res = await fetchWithAuth('/api/interviews/prep-kit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          candidate_id: candidateId,
-          session_id: activeSessionId || undefined,
-          round_title: 'Technical Interview',
-          duration_minutes: 45,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const msg =
-          typeof data.detail === 'string'
-            ? data.detail
-            : data.detail?.message || `HTTP ${res.status}`;
-        throw new Error(msg);
-      }
-      setPrepKitState({ isOpen: true, kit: data.prep_kit, isLoading: false });
-      void refreshCredits();
-    } catch {
-      setPrepKitState({ isOpen: false, kit: null, isLoading: false });
-    }
-  };
-
-  return (
+                return (
                   <button
                     key={stage.id}
                     type="button"

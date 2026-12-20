@@ -15,10 +15,14 @@ import { embedTexts, type EmbeddingOptions } from '../rag/embeddings.js';
 import { getSharedRedisStore } from '../redis/client.js';
 import type { Candidate } from '../schemas/candidate.js';
 import { jobDescriptionSchema, type JobDescription } from '../schemas/jd.js';
+import {
+  parseStoredKnockoutRules,
+  parseStoredRubricWeights,
+} from '../schemas/rubric.js';
 import { createLogger } from '../telemetry/logger.js';
 import { parseDocument } from './document-parser.js';
 import { parseStructuredJd } from './jd-parser.js';
-import { evaluateCandidateAgainstJd } from './matching.js';
+import { evaluateCandidateDetailed } from './matching.js';
 import { parseStructuredResume } from './resume-parser.js';
 
 const logger = createLogger('recruitai.ingestion');
@@ -155,7 +159,7 @@ function candidateFromRecord(record: CandidateRecord): Candidate {
     red_flags: [],
     email: null,
     phone: null,
-    location: null,
+    location: typeof metadata['location'] === 'string' ? metadata['location'] : null,
     headline: null,
     summary: null,
     skills: stringList(getOr(metadata, 'skills', [])),
@@ -429,7 +433,19 @@ export class IngestionService {
             continue;
           }
 
-          const scored = evaluateCandidateAgainstJd(candidateFromRecord(row), jd);
+          const jdRaw = jd as unknown as Record<string, unknown>;
+          const weights = parseStoredRubricWeights(jdRaw['rubric_weights']);
+          const knockoutRules = parseStoredKnockoutRules(jdRaw['knockout_rules']);
+          const rubricVersionRaw = Number(jdRaw['rubric_version']);
+          const rubricVersion =
+            Number.isFinite(rubricVersionRaw) && rubricVersionRaw >= 1
+              ? Math.trunc(rubricVersionRaw)
+              : 1;
+          const detailed = evaluateCandidateDetailed(candidateFromRecord(row), jd, {
+            weights,
+            knockoutRules,
+          });
+          const scored = detailed.candidate;
           applicationBatch.push({
             jobId,
             candidateId: row.id,
@@ -440,6 +456,10 @@ export class IngestionService {
               gaps: scored.gaps ?? [],
               red_flags: scored.red_flags ?? [],
               summary: scored.summary,
+              score_breakdown: detailed.breakdown,
+              knockout_evaluation: detailed.knockout,
+              skill_evidence: detailed.evidence,
+              rubric_version: rubricVersion,
             },
             status: 'new',
           });
@@ -449,6 +469,10 @@ export class IngestionService {
           metadata.gaps = scored.gaps;
           metadata.red_flags = scored.red_flags;
           metadata.summary = scored.summary;
+          metadata.score_breakdown = detailed.breakdown;
+          metadata.knockout_evaluation = detailed.knockout;
+          metadata.skill_evidence = detailed.evidence;
+          metadata.rubric_version = rubricVersion;
           await store.updateCandidate(tenantId, row.id, {
             fullName: row.fullName,
             phone: row.phone,
@@ -488,7 +512,18 @@ export class IngestionService {
           const structured = await store.findJobStructured(tenantId, jobId);
           if (structured) {
             const jd = jobDescriptionSchema.parse(structured);
-            const scored = evaluateCandidateAgainstJd(candidate, jd);
+            const weights = parseStoredRubricWeights(structured['rubric_weights']);
+            const knockoutRules = parseStoredKnockoutRules(structured['knockout_rules']);
+            const rubricVersionRaw = Number(structured['rubric_version']);
+            const rubricVersion =
+              Number.isFinite(rubricVersionRaw) && rubricVersionRaw >= 1
+                ? Math.trunc(rubricVersionRaw)
+                : 1;
+            const detailed = evaluateCandidateDetailed(candidate, jd, {
+              weights,
+              knockoutRules,
+            });
+            const scored = detailed.candidate;
             candidate.match_score = scored.match_score;
             candidate.matched_skills = scored.matched_skills;
             candidate.gaps = scored.gaps;
@@ -505,6 +540,10 @@ export class IngestionService {
                 gaps: scored.gaps ?? [],
                 red_flags: scored.red_flags ?? [],
                 summary: scored.summary,
+                score_breakdown: detailed.breakdown,
+                knockout_evaluation: detailed.knockout,
+                skill_evidence: detailed.evidence,
+                rubric_version: rubricVersion,
               },
               status: 'new',
             });
@@ -517,6 +556,10 @@ export class IngestionService {
               metadata.gaps = scored.gaps;
               metadata.red_flags = scored.red_flags;
               metadata.summary = scored.summary;
+              metadata.score_breakdown = detailed.breakdown;
+              metadata.knockout_evaluation = detailed.knockout;
+              metadata.skill_evidence = detailed.evidence;
+              metadata.rubric_version = rubricVersion;
               await store.updateCandidate(tenantId, candidateId, {
                 fullName: current.fullName,
                 phone: current.phone,

@@ -388,6 +388,20 @@ export class SessionService {
             typeof metadata['status_updated_at'] === 'string'
               ? metadata['status_updated_at']
               : null,
+          score_breakdown: reasoning['score_breakdown'] ?? metadata['score_breakdown'] ?? null,
+          knockout_evaluation:
+            reasoning['knockout_evaluation'] ?? metadata['knockout_evaluation'] ?? null,
+          skill_evidence: Array.isArray(reasoning['skill_evidence'])
+            ? reasoning['skill_evidence']
+            : Array.isArray(metadata['skill_evidence'])
+              ? metadata['skill_evidence']
+              : [],
+          rubric_version:
+            typeof reasoning['rubric_version'] === 'number'
+              ? reasoning['rubric_version']
+              : typeof metadata['rubric_version'] === 'number'
+                ? metadata['rubric_version']
+                : null,
         });
       }
 

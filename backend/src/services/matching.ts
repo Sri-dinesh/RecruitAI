@@ -1,5 +1,14 @@
 import type { Candidate } from '../schemas/candidate.js';
 import type { JobDescription } from '../schemas/jd.js';
+import {
+  DEFAULT_KNOCKOUT_RULES,
+  DEFAULT_RUBRIC_WEIGHTS,
+  type KnockoutCheck,
+  type KnockoutEvaluation,
+  type KnockoutRules,
+  type RubricWeights,
+  type SkillEvidenceSnippet,
+} from '../schemas/rubric.js';
 import { escapeRegExp, formatFixed0, pythonRound, pythonTitle } from './parsing-utils.js';
 
 /**
@@ -266,21 +275,33 @@ export interface ScoreBreakdown {
   readonly leadership_score: number;
   readonly education_score: number;
   readonly total_score: number;
+  readonly weights?: RubricWeights;
 }
 
-/** Five-pillar score: 35 / 25 / 15 / 15 / 10. */
+function isDefaultWeights(weights: RubricWeights): boolean {
+  return (
+    weights.technical === DEFAULT_RUBRIC_WEIGHTS.technical &&
+    weights.experience === DEFAULT_RUBRIC_WEIGHTS.experience &&
+    weights.architecture === DEFAULT_RUBRIC_WEIGHTS.architecture &&
+    weights.leadership === DEFAULT_RUBRIC_WEIGHTS.leadership &&
+    weights.education === DEFAULT_RUBRIC_WEIGHTS.education
+  );
+}
+
+/** Five-pillar score: default 35 / 25 / 15 / 15 / 10, or custom weights summing to 100. */
 export function calculate5PillarScore(
   candidate: Candidate,
   jd: JobDescription,
   matchedSkills: readonly string[],
   _gaps: readonly string[] = [],
+  weights: RubricWeights = DEFAULT_RUBRIC_WEIGHTS,
 ): { totalScore: number; breakdown: ScoreBreakdown } {
   const requiredSkills = jd.required_skills ?? [];
   const totalRequired = Math.max(requiredSkills.length, 1);
 
-  // 1. Technical fit (35 max) with up to 5 bonus points for preferred skills.
+  // 1. Technical fit (base 35 max) with up to 5 bonus points for preferred skills.
   const techRatio = Math.min(matchedSkills.length / totalRequired, 1.0);
-  let techScore = techRatio * 35.0;
+  let techBase = techRatio * 35.0;
 
   const preferredSkills = jd.preferred_skills ?? [];
   if (preferredSkills.length > 0) {
@@ -290,45 +311,58 @@ export function calculate5PillarScore(
       candidate.raw_text ?? '',
     );
     const bonus = (preferredMatched.length / Math.max(preferredSkills.length, 1)) * 5.0;
-    techScore = Math.min(techScore + bonus, 35.0);
+    techBase = Math.min(techBase + bonus, 35.0);
   }
 
-  // 2. Experience alignment (25 max).
+  // 2. Experience alignment (base 25 max).
   const targetExperience = Math.max(Number(jd.experience_years ?? 0), 1.0);
   const candidateExperience = Number(candidate.experience_years ?? 0);
-  let experienceScore: number;
+  let experienceBase: number;
   if (candidateExperience >= targetExperience) {
-    experienceScore = 25.0;
+    experienceBase = 25.0;
   } else {
     const floor = matchedSkills.length > 0 ? 7.0 : 0.0;
-    experienceScore = Math.max((candidateExperience / targetExperience) * 25.0, floor);
+    experienceBase = Math.max((candidateExperience / targetExperience) * 25.0, floor);
   }
 
   const textLower = (candidate.raw_text ?? '').toLowerCase();
 
-  // 3. Architecture & problem solving (15 max).
+  // 3. Architecture & problem solving (base 15 max).
   const architectureCount = ARCH_KEYWORDS.filter((keyword) => textLower.includes(keyword)).length;
-  const architectureBase = matchedSkills.length > 0 ? 8.0 : 0.0;
-  const architectureScore = Math.min(architectureBase + architectureCount * 1.5, 15.0);
+  const architectureFloor = matchedSkills.length > 0 ? 8.0 : 0.0;
+  const architectureBase = Math.min(architectureFloor + architectureCount * 1.5, 15.0);
 
-  // 4. Leadership & collaboration (15 max).
+  // 4. Leadership & collaboration (base 15 max).
   const leadershipCount = LEAD_KEYWORDS.filter((keyword) => textLower.includes(keyword)).length;
-  const leadershipBase = matchedSkills.length > 0 ? 8.0 : 0.0;
-  const leadershipScore = Math.min(leadershipBase + leadershipCount * 1.5, 15.0);
+  const leadershipFloor = matchedSkills.length > 0 ? 8.0 : 0.0;
+  const leadershipBase = Math.min(leadershipFloor + leadershipCount * 1.5, 15.0);
 
-  // 5. Education & credentials (10 max).
+  // 5. Education & credentials (base 10 max).
   const hasDegree = Boolean(candidate.education && candidate.education.length > 0);
   const hasCertifications = Boolean(
     candidate.certifications && candidate.certifications.length > 0,
   );
-  let educationScore = matchedSkills.length > 0 ? 5.0 : 0.0;
+  let educationBase = matchedSkills.length > 0 ? 5.0 : 0.0;
   if (hasDegree) {
-    educationScore += 3.0;
+    educationBase += 3.0;
   }
   if (hasCertifications) {
-    educationScore += 2.0;
+    educationBase += 2.0;
   }
-  educationScore = Math.min(educationScore, 10.0);
+  educationBase = Math.min(educationBase, 10.0);
+
+  const useDefault = isDefaultWeights(weights);
+  const techScore = useDefault ? techBase : (techBase / 35.0) * weights.technical;
+  const experienceScore = useDefault
+    ? experienceBase
+    : (experienceBase / 25.0) * weights.experience;
+  const architectureScore = useDefault
+    ? architectureBase
+    : (architectureBase / 15.0) * weights.architecture;
+  const leadershipScore = useDefault
+    ? leadershipBase
+    : (leadershipBase / 15.0) * weights.leadership;
+  const educationScore = useDefault ? educationBase : (educationBase / 10.0) * weights.education;
 
   const rawTotal =
     techScore + experienceScore + architectureScore + leadershipScore + educationScore;
@@ -344,7 +378,276 @@ export function calculate5PillarScore(
       leadership_score: pythonRound(leadershipScore, 1),
       education_score: pythonRound(educationScore, 1),
       total_score: totalScore,
+      ...(useDefault ? {} : { weights: { ...weights } }),
     },
+  };
+}
+
+function buildCandidateSkillSet(candidateSkills: readonly string[] | null | undefined): Set<string> {
+  const normalizedSet = new Set<string>();
+  for (const skill of candidateSkills ?? []) {
+    normalizedSet.add(normalizeSkill(skill));
+    for (const sub of splitCompositeSkills(skill)) {
+      normalizedSet.add(normalizeSkill(sub));
+    }
+  }
+  return normalizedSet;
+}
+
+/**
+ * Evaluate deterministic hard knockout gates.
+ *
+ * GDPR Art. 22 compliance: failing a gate NEVER auto-rejects a candidate; it
+ * returns `status: 'flagged'` with transparent reasons for human review.
+ */
+export function evaluateKnockoutRules(
+  candidate: Candidate,
+  rules: KnockoutRules = DEFAULT_KNOCKOUT_RULES,
+  totalScore = 0,
+): KnockoutEvaluation {
+  const checks: KnockoutCheck[] = [];
+  const failedReasons: string[] = [];
+
+  if (rules.min_experience_years !== null && rules.min_experience_years > 0) {
+    const candidateYears = Number(candidate.experience_years ?? 0);
+    const passed = candidateYears >= rules.min_experience_years;
+    const detail = passed
+      ? `${candidateYears} yrs meets ${rules.min_experience_years}+ yrs minimum`
+      : `${candidateYears} yrs is below ${rules.min_experience_years}+ yrs minimum`;
+    checks.push({
+      rule: 'min_experience_years',
+      label: `Min ${rules.min_experience_years}+ yrs experience`,
+      passed,
+      detail,
+    });
+    if (!passed) {
+      failedReasons.push(detail);
+    }
+  }
+
+  if (rules.must_have_skills.length > 0) {
+    const skillSet = buildCandidateSkillSet(candidate.skills);
+    const textLower = (candidate.raw_text ?? '').toLowerCase();
+    const missing: string[] = [];
+    for (const reqSkill of rules.must_have_skills) {
+      if (!isSingleSkillMatched(reqSkill, skillSet, textLower)) {
+        missing.push(reqSkill);
+      }
+    }
+    const passed = missing.length === 0;
+    const detail = passed
+      ? `All ${rules.must_have_skills.length} must-have skill(s) verified`
+      : `Missing must-have skill(s): ${missing.join(', ')}`;
+    checks.push({
+      rule: 'must_have_skills',
+      label: 'Must-have skills',
+      passed,
+      detail,
+    });
+    if (!passed) {
+      failedReasons.push(detail);
+    }
+  }
+
+  if (rules.location_keywords.length > 0) {
+    const candidateLoc = (candidate.location ?? '').trim();
+    const locLower = candidateLoc.toLowerCase();
+    const matchedKeyword = locLower
+      ? rules.location_keywords.find((kw) => locLower.includes(kw.toLowerCase()))
+      : undefined;
+    const passed = Boolean(matchedKeyword);
+    const detail = passed
+      ? `Location "${candidateLoc}" matches "${matchedKeyword}"`
+      : candidateLoc
+        ? `Location "${candidateLoc}" does not match: ${rules.location_keywords.join(', ')}`
+        : `Location unspecified (expected: ${rules.location_keywords.join(', ')})`;
+    checks.push({
+      rule: 'location_keywords',
+      label: 'Location / work-mode match',
+      passed,
+      detail,
+    });
+    if (!passed) {
+      failedReasons.push(detail);
+    }
+  }
+
+  if (rules.min_match_score !== null && rules.min_match_score > 0) {
+    const passed = totalScore >= rules.min_match_score;
+    const detail = passed
+      ? `Score ${totalScore}% meets ${rules.min_match_score}% threshold`
+      : `Score ${totalScore}% is below ${rules.min_match_score}% threshold`;
+    checks.push({
+      rule: 'min_match_score',
+      label: `Min ${rules.min_match_score}% match score`,
+      passed,
+      detail,
+    });
+    if (!passed) {
+      failedReasons.push(detail);
+    }
+  }
+
+  const passed = failedReasons.length === 0;
+  return {
+    status: passed ? 'passed' : 'flagged',
+    passed,
+    checks,
+    failed_reasons: failedReasons,
+  };
+}
+
+/**
+ * Extract up to 2 short verbatim resume excerpts per matched skill for
+ * deterministic, click-to-verify explainability.
+ */
+export function extractSkillEvidence(
+  skills: readonly string[],
+  rawText: string | null | undefined,
+  maxPerSkill = 2,
+): SkillEvidenceSnippet[] {
+  const source = rawText ?? '';
+  if (!source.trim() || skills.length === 0) {
+    return [];
+  }
+
+  const normalizedSource = source.replace(/\s+/g, ' ');
+  const evidence: SkillEvidenceSnippet[] = [];
+
+  for (const skill of skills) {
+    const normalized = normalizeSkill(skill);
+    const candidates = new Set<string>();
+    const rawTrimmed = cleanSkillString(skill).toLowerCase();
+    if (rawTrimmed.length >= 2) {
+      candidates.add(rawTrimmed);
+    }
+    if (normalized.length >= 2) {
+      candidates.add(normalized);
+      const synonym = SYNONYM_MAP[normalized];
+      if (synonym && synonym.length >= 2) {
+        candidates.add(synonym);
+      }
+      for (const [key, value] of Object.entries(SYNONYM_MAP)) {
+        if (value === normalized && key.length >= 2) {
+          candidates.add(key);
+        }
+      }
+    }
+
+    const sortedTerms = [...candidates].sort((a, b) => b.length - a.length);
+    const matchedRanges: Array<[number, number]> = [];
+    let found = 0;
+
+    for (const term of sortedTerms) {
+      if (found >= maxPerSkill) {
+        break;
+      }
+      const pattern = new RegExp(`\\b${escapeRegExp(term)}\\b`, 'gi');
+      let match: RegExpExecArray | null;
+      while ((match = pattern.exec(normalizedSource)) !== null && found < maxPerSkill) {
+        const start = match.index;
+        const end = start + match[0].length;
+        const overlaps = matchedRanges.some(([rs, re]) => start < re + 30 && end > rs - 30);
+        if (overlaps) {
+          continue;
+        }
+        matchedRanges.push([start, end]);
+
+        let snippetStart = Math.max(0, start - 60);
+        let snippetEnd = Math.min(normalizedSource.length, end + 75);
+        if (snippetStart > 0) {
+          const nextSpace = normalizedSource.indexOf(' ', snippetStart);
+          if (nextSpace !== -1 && nextSpace < start) {
+            snippetStart = nextSpace + 1;
+          }
+        }
+        if (snippetEnd < normalizedSource.length) {
+          const prevSpace = normalizedSource.lastIndexOf(' ', snippetEnd);
+          if (prevSpace > end) {
+            snippetEnd = prevSpace;
+          }
+        }
+
+        const prefix = snippetStart > 0 ? '…' : '';
+        const suffix = snippetEnd < normalizedSource.length ? '…' : '';
+        const core = normalizedSource.slice(snippetStart, snippetEnd).trim();
+        const excerpt = `${prefix}${core}${suffix}`.slice(0, 165);
+
+        evidence.push({
+          skill,
+          matched_term: match[0],
+          excerpt,
+          char_start: start,
+          char_end: end,
+        });
+        found += 1;
+      }
+    }
+  }
+
+  return evidence;
+}
+
+export interface EvaluateCandidateOptions {
+  readonly weights?: RubricWeights;
+  readonly knockoutRules?: KnockoutRules;
+}
+
+export interface DetailedCandidateEvaluation {
+  readonly candidate: Candidate;
+  readonly totalScore: number;
+  readonly breakdown: ScoreBreakdown;
+  readonly knockout: KnockoutEvaluation;
+  readonly evidence: readonly SkillEvidenceSnippet[];
+}
+
+/**
+ * Detailed deterministic candidate evaluation returning pillar breakdown,
+ * GDPR-safe knockout gate status, and resume evidence excerpts.
+ */
+export function evaluateCandidateDetailed(
+  candidate: Candidate,
+  jd: JobDescription,
+  options: EvaluateCandidateOptions = {},
+): DetailedCandidateEvaluation {
+  const weights = options.weights ?? DEFAULT_RUBRIC_WEIGHTS;
+  const knockoutRules = options.knockoutRules ?? DEFAULT_KNOCKOUT_RULES;
+  const { matched, gaps } = matchSkillsAgainstText(
+    jd.required_skills ?? [],
+    candidate.skills ?? [],
+    candidate.raw_text ?? '',
+  );
+  const { totalScore, breakdown } = calculate5PillarScore(candidate, jd, matched, gaps, weights);
+  const redFlags = detectRedFlags(candidate, jd, matched);
+  const knockout = evaluateKnockoutRules(candidate, knockoutRules, totalScore);
+  const evidence = extractSkillEvidence(matched, candidate.raw_text ?? '');
+
+  candidate.matched_skills = matched;
+  candidate.gaps = gaps;
+  candidate.match_score = totalScore;
+  candidate.red_flags = redFlags;
+
+  if (!candidate.headline || candidate.headline === 'Unknown Candidate') {
+    if (matched.length >= 2) {
+      candidate.headline = `${matched[0]} / ${matched[1]} Specialist`;
+    } else if ((candidate.skills ?? []).length >= 2) {
+      candidate.headline = `${candidate.skills[0]} / ${candidate.skills[1]} Specialist`;
+    } else {
+      candidate.headline = `${jd.role} Candidate`;
+    }
+  }
+
+  candidate.summary =
+    matched.length > 0
+      ? `Strong match with verified background in ${matched.slice(0, 3).join(', ')}.`
+      : `Candidate evaluated for ${jd.role} requisition.`;
+
+  return {
+    candidate,
+    totalScore,
+    breakdown: { ...breakdown, weights: { ...weights } },
+    knockout,
+    evidence,
   };
 }
 
@@ -377,35 +680,7 @@ export function detectRedFlags(
  * matched skills, gaps and red flags (Python does the same).
  */
 export function evaluateCandidateAgainstJd(candidate: Candidate, jd: JobDescription): Candidate {
-  const { matched, gaps } = matchSkillsAgainstText(
-    jd.required_skills ?? [],
-    candidate.skills ?? [],
-    candidate.raw_text ?? '',
-  );
-  const { totalScore } = calculate5PillarScore(candidate, jd, matched, gaps);
-  const redFlags = detectRedFlags(candidate, jd, matched);
-
-  candidate.matched_skills = matched;
-  candidate.gaps = gaps;
-  candidate.match_score = totalScore;
-  candidate.red_flags = redFlags;
-
-  if (!candidate.headline || candidate.headline === 'Unknown Candidate') {
-    if (matched.length >= 2) {
-      candidate.headline = `${matched[0]} / ${matched[1]} Specialist`;
-    } else if ((candidate.skills ?? []).length >= 2) {
-      candidate.headline = `${candidate.skills[0]} / ${candidate.skills[1]} Specialist`;
-    } else {
-      candidate.headline = `${jd.role} Candidate`;
-    }
-  }
-
-  candidate.summary =
-    matched.length > 0
-      ? `Strong match with verified background in ${matched.slice(0, 3).join(', ')}.`
-      : `Candidate evaluated for ${jd.role} requisition.`;
-
-  return candidate;
+  return evaluateCandidateDetailed(candidate, jd).candidate;
 }
 
 /** Batch evaluation, sorted by descending match score. */

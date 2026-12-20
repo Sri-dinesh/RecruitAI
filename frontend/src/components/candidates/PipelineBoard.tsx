@@ -7,6 +7,7 @@ import {
   GripVertical,
   ChevronRight,
   Check,
+  ShieldAlert,
 } from 'lucide-react';
 import type { Candidate, CandidateStatus } from '@/context/RecruitmentContext';
 import { KANBAN_STAGES, PIPELINE_STAGE_LIST } from './stageMeta';
@@ -180,7 +181,16 @@ export default function PipelineBoard({
                           </div>
                         )}
 
-                        {/* Rejection reason / Red flag */}
+                        {/* Knockout gate / Rejection reason / Red flag */}
+                        {cand.knockout_evaluation?.status === 'flagged' && (
+                          <div
+                            title={cand.knockout_evaluation.failed_reasons.join(' · ')}
+                            className="mt-2 flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md truncate"
+                          >
+                            <ShieldAlert className="w-3 h-3 text-amber-600 shrink-0" />
+                            <span className="truncate">Gate Flagged</span>
+                          </div>
+                        )}
                         {currentStage === 'rejected' && cand.rejection_reason && (
                           <p className="mt-2 text-[10px] text-rose-700 bg-rose-50 border border-rose-200/80 px-2 py-1 rounded-md truncate">
                             Reason: {cand.rejection_reason}

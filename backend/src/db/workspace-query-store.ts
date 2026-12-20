@@ -193,6 +193,11 @@ export interface WorkspaceQueryStore {
   // ── Jobs ──────────────────────────────────────────────────────────────────
   listJobs(userId: string, query?: ListQuery): Promise<DbRow[]>;
   getJobStructured(userId: string, jobId: string): Promise<DbRow | undefined>;
+  updateJobStructured(
+    userId: string,
+    jobId: string,
+    jdStructured: Record<string, unknown>,
+  ): Promise<DbRow | undefined>;
 
   // ── Applications ──────────────────────────────────────────────────────────
   listApplications(userId: string, query?: ListQuery): Promise<DbRow[]>;
@@ -764,6 +769,15 @@ export function createDrizzleWorkspaceQueryStore(
       return rows[0]?.jdStructured === undefined
         ? undefined
         : { jd_structured: rows[0].jdStructured };
+    },
+
+    async updateJobStructured(userId, jobId, jdStructured) {
+      const rows = await db
+        .update(jobs)
+        .set({ jdStructured, updatedAt: new Date() })
+        .where(and(eq(jobs.id, jobId), eq(jobs.userId, userId)))
+        .returning();
+      return rows[0] ? drizzleJobRow(rows[0]) : undefined;
     },
 
     async listApplications(userId, query = {}) {
@@ -1409,6 +1423,16 @@ export function createSqliteWorkspaceQueryStore(
         .limit(1)
         .execute().data as Record<string, unknown>[];
       return rows[0] ? { jd_structured: rows[0]['jd_structured'] ?? null } : undefined;
+    },
+
+    async updateJobStructured(userId, jobId, jdStructured) {
+      const rows = db
+        .table('jobs')
+        .update({ jd_structured: jdStructured, updated_at: nowIso() })
+        .eq('id', jobId)
+        .eq('user_id', userId)
+        .execute().data as Record<string, unknown>[];
+      return rows[0] ? sqliteRow('jobs', rows[0]) : undefined;
     },
 
     async listApplications(userId, query = {}) {
