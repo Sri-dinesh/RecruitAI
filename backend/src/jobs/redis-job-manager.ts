@@ -76,11 +76,13 @@ export interface RedisJob {
   moveToDelayed(timestamp: number, token?: string): Promise<unknown>;
 }
 
+export type RedisJobManagerMode = 'all' | 'producer' | 'consumer';
+
 export interface RedisJobBackend {
   readonly redis: RedisCommandClient;
-  readonly subscriber: RedisCommandClient;
-  readonly queue: RedisQueuePort;
-  readonly worker: RedisWorkerPort;
+  readonly subscriber: RedisCommandClient | null;
+  readonly queue: RedisQueuePort | null;
+  readonly worker: RedisWorkerPort | null;
 }
 
 export interface RedisJobBackendOptions {
@@ -88,6 +90,7 @@ export interface RedisJobBackendOptions {
   readonly queueName: string;
   readonly concurrency: number;
   readonly processor: (job: RedisJob, token?: string) => Promise<void>;
+  readonly mode?: RedisJobManagerMode;
 }
 
 export type RedisJobBackendFactory = (options: RedisJobBackendOptions) => RedisJobBackend;
@@ -149,56 +152,73 @@ class IoRedisCommandClient implements RedisCommandClient {
   }
 }
 
-/** Default backend: BullMQ queue/worker plus two ioredis connections. */
+/** Default backend: BullMQ queue/worker plus ioredis connections for the active role. */
 export function createBullMqBackend(options: RedisJobBackendOptions): RedisJobBackend {
+  const mode = options.mode ?? 'all';
+  const includeQueue = mode === 'all' || mode === 'producer';
+  const includeSubscriber = mode === 'all' || mode === 'producer';
+  const includeWorker = mode === 'all' || mode === 'consumer';
+
   const connection = new Redis(options.redisUrl, { maxRetriesPerRequest: null });
   connection.on('error', (error: Error) => {
     logger.error(`[ChatJobManager] Redis connection error: ${error.message}`);
   });
 
-  const subscriber = new Redis(options.redisUrl);
-  subscriber.on('error', (error: Error) => {
-    logger.error(`[ChatJobManager] Redis subscriber error: ${error.message}`);
-  });
+  let subscriber: Redis | null = null;
+  if (includeSubscriber) {
+    subscriber = new Redis(options.redisUrl);
+    subscriber.on('error', (error: Error) => {
+      logger.error(`[ChatJobManager] Redis subscriber error: ${error.message}`);
+    });
+  }
 
-  const queue = new Queue(options.queueName, { connection });
-  const worker = new Worker(
-    options.queueName,
-    async (job, token) => {
-      await options.processor(
-        {
-          data: job.data,
-          moveToDelayed: (timestamp, moveToken) => job.moveToDelayed(timestamp, moveToken ?? token),
-        },
-        token,
-      );
-    },
-    { connection, concurrency: options.concurrency },
-  );
-  worker.on('error', (error: Error) => {
-    logger.error(`[ChatJobManager] BullMQ worker error: ${error.message}`);
-  });
+  const queue = includeQueue ? new Queue(options.queueName, { connection }) : null;
+
+  let worker: Worker | null = null;
+  if (includeWorker) {
+    worker = new Worker(
+      options.queueName,
+      async (job, token) => {
+        await options.processor(
+          {
+            data: job.data,
+            moveToDelayed: (timestamp, moveToken) => job.moveToDelayed(timestamp, moveToken ?? token),
+          },
+          token,
+        );
+      },
+      { connection, concurrency: options.concurrency },
+    );
+    worker.on('error', (error: Error) => {
+      logger.error(`[ChatJobManager] BullMQ worker error: ${error.message}`);
+    });
+  }
 
   return {
     redis: new IoRedisCommandClient(connection),
-    subscriber: new IoRedisCommandClient(subscriber),
-    queue: {
-      add: (name, data, jobOptions) => queue.add(name, data, jobOptions as JobsOptions),
-      close: () => queue.close(),
-    },
-    worker: {
-      onError: (listener) => {
-        worker.on('error', listener);
-      },
-      pause: (doNotWaitActive) => worker.pause(doNotWaitActive),
-      close: (force) => worker.close(force),
-    },
+    subscriber: subscriber ? new IoRedisCommandClient(subscriber) : null,
+    queue: queue
+      ? {
+          add: (name, data, jobOptions) => queue.add(name, data, jobOptions as JobsOptions),
+          close: () => queue.close(),
+        }
+      : null,
+    worker: worker
+      ? {
+          onError: (listener) => {
+            worker.on('error', listener);
+          },
+          pause: (doNotWaitActive) => worker.pause(doNotWaitActive),
+          close: (force) => worker.close(force),
+        }
+      : null,
   };
 }
 
 export interface RedisChatJobManagerOptions {
   readonly redisUrl: string;
   readonly runner: ChatJobRunner;
+  readonly mode?: RedisJobManagerMode;
   readonly queueName?: string;
   readonly ttlSeconds?: number;
   readonly perUserConcurrency?: number;
@@ -313,6 +333,7 @@ export class RedisChatJobManager implements ChatJobManager {
       queueName: this.queueName,
       concurrency: options.workerConcurrency ?? 10,
       processor: (job, token) => this.processJob(job, token),
+      ...(options.mode === undefined ? {} : { mode: options.mode }),
     });
   }
 
@@ -406,6 +427,9 @@ export class RedisChatJobManager implements ChatJobManager {
   }
 
   async startJob(jobId: string, payload: ChatJobPayload): Promise<void> {
+    if (!this.backend.queue) {
+      throw new Error('Cannot enqueue chat jobs in consumer-only mode.');
+    }
     const fields = await this.backend.redis.hgetall(this.jobKey(jobId));
     if (!fields.job_id) {
       return;
@@ -446,6 +470,11 @@ export class RedisChatJobManager implements ChatJobManager {
       return;
     }
 
+    const subscriber = this.backend.subscriber;
+    if (!subscriber) {
+      throw new Error('Cannot stream chat job events in consumer-only mode.');
+    }
+
     const channel = this.channel(jobId);
     const eventsKey = this.eventsKey(jobId);
     const buffered: string[] = [];
@@ -460,9 +489,9 @@ export class RedisChatJobManager implements ChatJobManager {
       }
     };
 
-    this.backend.subscriber.on('message', listener);
+    subscriber.on('message', listener);
     try {
-      await this.backend.subscriber.subscribe(channel);
+      await subscriber.subscribe(channel);
       let lastIndex = -1;
 
       const frames: StoredEvent[] = [];
@@ -527,9 +556,9 @@ export class RedisChatJobManager implements ChatJobManager {
         });
       }
     } finally {
-      this.backend.subscriber.off('message', listener);
+      subscriber.off('message', listener);
       try {
-        await this.backend.subscriber.unsubscribe(channel);
+        await subscriber.unsubscribe(channel);
       } catch (error) {
         logger.warn(
           `[ChatJobManager] Failed to unsubscribe from ${channel}: ${errorMessage(error)}`,
@@ -593,14 +622,16 @@ export class RedisChatJobManager implements ChatJobManager {
     }
   }
 
-  async close(): Promise<void> {
+  private async closeRedisResources(): Promise<void> {
     const errors: unknown[] = [];
-    for (const close of [
-      () => this.backend.worker.close(),
-      () => this.backend.queue.close(),
-      () => this.backend.subscriber.quit(),
-      () => this.backend.redis.quit(),
-    ]) {
+    const closers: Array<() => Promise<unknown>> = [() => this.backend.redis.quit()];
+    if (this.backend.queue) {
+      closers.unshift(() => this.backend.queue!.close());
+    }
+    if (this.backend.subscriber) {
+      closers.unshift(() => this.backend.subscriber!.quit());
+    }
+    for (const close of closers) {
       try {
         await close();
       } catch (error) {
@@ -612,37 +643,36 @@ export class RedisChatJobManager implements ChatJobManager {
     }
   }
 
+  async close(): Promise<void> {
+    if (this.backend.worker) {
+      try {
+        await this.backend.worker.close();
+      } catch (error) {
+        logger.warn(`[ChatJobManager] Failed to close the BullMQ worker: ${errorMessage(error)}`);
+      }
+    }
+    await this.closeRedisResources();
+  }
+
   /**
    * Graceful shutdown. Pausing first stops the worker from taking new jobs;
    * active jobs finish before the worker closes. With `force`, BullMQ releases
    * active jobs so its stalled checker re-queues them on another instance.
    */
   async shutdown(options: { readonly force?: boolean } = {}): Promise<void> {
-    try {
-      await this.backend.worker.pause?.();
-    } catch (error) {
-      logger.warn(`[ChatJobManager] Failed to pause the BullMQ worker: ${errorMessage(error)}`);
-    }
-    try {
-      await this.backend.worker.close(options.force === true);
-    } catch (error) {
-      logger.warn(`[ChatJobManager] Failed to close the BullMQ worker: ${errorMessage(error)}`);
-    }
-    const errors: unknown[] = [];
-    for (const close of [
-      () => this.backend.queue.close(),
-      () => this.backend.subscriber.quit(),
-      () => this.backend.redis.quit(),
-    ]) {
+    if (this.backend.worker) {
       try {
-        await close();
+        await this.backend.worker.pause?.();
       } catch (error) {
-        errors.push(error);
+        logger.warn(`[ChatJobManager] Failed to pause the BullMQ worker: ${errorMessage(error)}`);
+      }
+      try {
+        await this.backend.worker.close(options.force === true);
+      } catch (error) {
+        logger.warn(`[ChatJobManager] Failed to close the BullMQ worker: ${errorMessage(error)}`);
       }
     }
-    if (errors.length > 0) {
-      logger.warn(`[ChatJobManager] Failed to close Redis resources: ${errors.length} error(s)`);
-    }
+    await this.closeRedisResources();
   }
 }
 

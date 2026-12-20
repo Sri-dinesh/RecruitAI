@@ -72,6 +72,9 @@ export const REQUIRED_PRODUCTION_KEYS = [
 /** Modes rejected by the AI-SEC-1 production gate. */
 const UNVERIFIED_DATA_USE_MODES = new Set(['unverified', 'training_allowed', 'opt_in', 'false']);
 
+export const SERVICE_ROLES = ['all', 'api', 'worker'] as const;
+export type ServiceRole = (typeof SERVICE_ROLES)[number];
+
 export interface ServerConfig {
   readonly host: string;
   readonly port: number;
@@ -390,6 +393,7 @@ export interface AppConfig {
   readonly environment: string;
   readonly nodeEnv: string | undefined;
   readonly isProduction: boolean;
+  readonly serviceRole: ServiceRole;
   readonly server: ServerConfig;
   readonly auth: AuthConfig;
   readonly llm: LlmConfig;
@@ -458,6 +462,7 @@ export function loadConfig(env: EnvSource = process.env): AppConfig {
     environment,
     nodeEnv,
     isProduction,
+    serviceRole: readEnumStrict(env, 'SERVICE_ROLE', SERVICE_ROLES, 'all'),
     server: {
       host: readStringOr(env, 'HOST', '0.0.0.0'),
       port,
@@ -645,6 +650,10 @@ export function loadConfig(env: EnvSource = process.env): AppConfig {
       `Missing required production configuration: ${config.missingKeys.join(', ')}. ` +
         'Set these values before starting the backend in production.',
     );
+  }
+
+  if (config.serviceRole === 'worker' && !config.jobs.redisUrl) {
+    throw new Error('SERVICE_ROLE=worker requires REDIS_URL to be configured.');
   }
 
   return config;

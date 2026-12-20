@@ -224,19 +224,27 @@ export function evaluatePreflight(config: AppConfig, env: EnvSource): PreflightR
     );
   }
 
-  add(
-    'redis',
-    config.jobs.redisUrl ? 'pass' : 'warn',
-    config.jobs.redisUrl
-      ? 'REDIS_URL set; BullMQ job manager will be used'
-      : 'REDIS_URL unset; in-memory jobs require a single instance',
-  );
+  if (config.jobs.redisUrl) {
+    add('redis', 'pass', `REDIS_URL set; BullMQ job manager (${config.serviceRole}) will be used`);
+  } else if (config.serviceRole === 'api' || config.serviceRole === 'worker') {
+    add(
+      'redis',
+      'fail',
+      `SERVICE_ROLE=${config.serviceRole} requires REDIS_URL so async jobs can be queued and consumed across processes`,
+    );
+  } else {
+    add('redis', 'warn', 'REDIS_URL unset; in-memory jobs require a single instance');
+  }
 
   add(
     'retention-scheduler',
-    config.retention.enabled ? 'warn' : 'pass',
+    config.retention.enabled && config.serviceRole === 'all' ? 'warn' : 'pass',
     config.retention.enabled
-      ? 'RETENTION_JOB_ENABLED=true; ensure only one instance runs the sweep'
+      ? config.serviceRole === 'api'
+        ? 'RETENTION_JOB_ENABLED=true; skipped on SERVICE_ROLE=api (handled by worker)'
+        : config.serviceRole === 'worker'
+          ? 'RETENTION_JOB_ENABLED=true; running on dedicated worker'
+          : 'RETENTION_JOB_ENABLED=true; ensure only one instance runs the sweep'
       : 'scheduled retention disabled; manual route/CLI remains available',
   );
 

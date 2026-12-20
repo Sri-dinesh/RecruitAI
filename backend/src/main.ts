@@ -66,9 +66,11 @@ const jobManager = app.locals.chatJobManager as ChatJobManager | undefined;
 const { host, port } = config.server;
 
 // Phase 16: opt-in operational retention sweeps. `start()` is a no-op unless
-// RETENTION_JOB_ENABLED=true; the timer is unref'd and tenant-scoped per sweep.
-const retentionScheduler = createRetentionScheduler({ config });
-retentionScheduler.start();
+// RETENTION_JOB_ENABLED=true; when SERVICE_ROLE=api, the dedicated worker owns
+// scheduled retention so HTTP replicas never run duplicate sweeps.
+const retentionScheduler =
+  config.serviceRole === 'api' ? null : createRetentionScheduler({ config });
+retentionScheduler?.start();
 
 // Phase 21: surface event-loop blocking caused by accidental inline CPU work.
 const eventLoopMonitor = startEventLoopMonitor({
@@ -76,11 +78,13 @@ const eventLoopMonitor = startEventLoopMonitor({
 });
 
 const server = app.listen(port, host, () => {
-  logger.info(`[recruitai] backend listening on http://${host}:${port} (${config.environment})`);
+  logger.info(
+    `[recruitai] backend listening on http://${host}:${port} (${config.environment}, role=${config.serviceRole})`,
+  );
 });
 
 server.on('close', () => {
-  retentionScheduler.stop();
+  retentionScheduler?.stop();
 });
 
 server.on('error', (error: Error) => {
@@ -104,7 +108,7 @@ async function shutdown(signal: string): Promise<void> {
   beginDrain();
   logger.info(`[recruitai] ${signal} received; draining before exit.`);
 
-  retentionScheduler.stop();
+  retentionScheduler?.stop();
   eventLoopMonitor.stop();
 
   // Readiness now returns 503; stop accepting new connections and let idle
