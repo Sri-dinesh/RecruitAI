@@ -22,6 +22,7 @@ import { createChatRouter } from './chat.js';
 import { createEmailRouter } from './email.js';
 import { createEvaluateRouter } from './evaluate.js';
 import { createIngestRouter } from './ingest.js';
+import { createInterviewsRouter } from './interviews.js';
 import { createMetricsRouter } from './metrics.js';
 import { createPaymentsRouter } from './payments.js';
 import { createPrivacyRouter } from './privacy.js';
@@ -203,6 +204,18 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
       auth: authed,
       ...storeOptions,
       ...(options.userService === undefined ? {} : { userService: options.userService }),
+    }),
+  );
+  router.use(
+    '/interviews',
+    createInterviewsRouter({
+      ...(options.config === undefined ? {} : { config: options.config }),
+      auth: authed,
+      ...storeOptions,
+      ...(options.emailService === undefined ? {} : { emailService: options.emailService }),
+      ...(options.evaluationService === undefined
+        ? {}
+        : { evaluationService: options.evaluationService }),
     }),
   );
   // `routes_evaluate.py` declares `/candidates/...` and `/export/ats` without a

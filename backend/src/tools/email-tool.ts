@@ -28,11 +28,18 @@ import { withSpan } from '../telemetry/tracing.js';
  * never open a network connection.
  */
 
+export interface EmailAttachment {
+  readonly filename: string;
+  readonly content: string;
+  readonly contentType?: string;
+}
+
 export interface EmailMessage {
   readonly from: string;
   readonly to: string;
   readonly subject: string;
   readonly text: string;
+  readonly attachments?: readonly EmailAttachment[];
 }
 
 export interface EmailTransport {
@@ -45,6 +52,8 @@ export interface SendEmailDraftOptions {
   readonly transport?: EmailTransport;
   /** Simulated-mode stdout sink; injectable for assertions. */
   readonly log?: (message: string) => void;
+  /** Optional attachments (e.g. RFC 5545 .ics calendar invites). */
+  readonly attachments?: readonly EmailAttachment[];
 }
 
 export interface DraftRecruiterEmailOptions {
@@ -178,7 +187,14 @@ function createSmtpTransport(config: SmtpConfig, outbound: OutboundConfig): Emai
   });
 
   return {
-    send: (message) => transporter.sendMail(message),
+    send: (message) =>
+      transporter.sendMail({
+        from: message.from,
+        to: message.to,
+        subject: message.subject,
+        text: message.text,
+        ...(message.attachments ? { attachments: message.attachments.map((a) => ({ ...a })) } : {}),
+      }),
   };
 }
 
@@ -212,6 +228,9 @@ export async function sendEmailDraft(
               to: recipientEmail,
               subject,
               text: body,
+              ...(options.attachments && options.attachments.length > 0
+                ? { attachments: options.attachments }
+                : {}),
             });
           }),
         { 'external.provider': 'smtp' },

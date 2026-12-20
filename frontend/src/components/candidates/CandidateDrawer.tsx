@@ -1,14 +1,18 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
   X, Sparkles, Star, Briefcase, GraduationCap, MapPin, 
   Mail, Phone, ExternalLink, Award, CheckCircle2, XCircle, 
-  Send, Calendar, AlertTriangle, FileText
+  Send, Calendar, AlertTriangle, FileText, MessageSquare, History
 } from 'lucide-react';
-import { useRecruitment, Candidate, CandidateStatus } from '@/context/RecruitmentContext';
+import { useRecruitment, Candidate, type InterviewPrepKit } from '@/context/RecruitmentContext';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import Link from 'next/link';
+import { getStageMeta, PIPELINE_STAGE_LIST } from './stageMeta';
+import RejectionReasonModal from './RejectionReasonModal';
+import PrepKitModal from '@/components/interviews/PrepKitModal';
+import { fetchWithAuth } from '@/lib/apiClient';
 
 interface CandidateDrawerProps {
   candidate?: Candidate | null;
@@ -19,15 +23,27 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
   const { 
     inspectedCandidate, 
     setInspectedCandidate, 
+    activeSessionId,
     evalNotes, 
     saveEvalNotes, 
     candidateStatuses, 
     handleSetStatus,
+    handleAddNote,
     maskName, 
     maskEmail, 
     maskPhone,
     isBlindHiring 
   } = useRecruitment();
+
+  const [newNoteText, setNewNoteText] = useState('');
+  const [isSavingNote, setIsSavingNote] = useState(false);
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const [showRejectModal, setShowRejectModal] = useState(false);
+  const [prepKitState, setPrepKitState] = useState<{
+    isOpen: boolean;
+    kit: InterviewPrepKit | null;
+    isLoading: boolean;
+  }>({ isOpen: false, kit: null, isLoading: false });
 
   const activeCandidate = propCandidate !== undefined ? propCandidate : inspectedCandidate;
   const handleClose = propOnClose || (() => setInspectedCandidate(null));
@@ -45,8 +61,26 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
   const displayName = maskName(activeCandidate.name, candidateId);
   const displayEmail = maskEmail(activeCandidate.email, candidateId);
   const displayPhone = maskPhone(activeCandidate.phone);
-  const currentStatus = candidateStatuses[candidateId];
+  const currentStatus = candidateStatuses[candidateId] ?? activeCandidate.status ?? 'new';
+  const stageMeta = getStageMeta(currentStatus);
   const notesData = evalNotes[candidateId] || { tech: 0, comm: 0, notes: '' };
+  const recruiterNotes = activeCandidate.recruiter_notes ?? [];
+  const stageHistory = activeCandidate.stage_history ?? [];
+
+  const handleSubmitRecruiterNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newNoteText.trim() || isSavingNote) return;
+    setIsSavingNote(true);
+    setNoteError(null);
+    try {
+      await handleAddNote(candidateId, newNoteText);
+      setNewNoteText('');
+    } catch (err: any) {
+      setNoteError(err?.message || 'Could not save note.');
+    } finally {
+      setIsSavingNote(false);
+    }
+  };
 
   const handleRatingChange = (field: 'tech' | 'comm', rating: number) => {
     saveEvalNotes(candidateId, {
@@ -60,6 +94,27 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
       ...notesData,
       notes: text
     });
+  };
+
+  const handleGenerateDrawerPrepKit = async () => {
+    setPrepKitState({ isOpen: true, kit: null, isLoading: true });
+    try {
+      const res = await fetchWithAuth('/api/interviews/prep-kit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          candidate_id: candidateId,
+          session_id: activeSessionId || undefined,
+          round_title: 'Technical Interview',
+          duration_minutes: 45,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      setPrepKitState({ isOpen: true, kit: data.prep_kit, isLoading: false });
+    } catch {
+      setPrepKitState({ isOpen: false, kit: null, isLoading: false });
+    }
   };
 
   return (
@@ -86,15 +141,9 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h3 id="candidate-drawer-title" className="font-extrabold text-lg text-slate-900 truncate">{displayName}</h3>
-                {currentStatus && (
-                  <span className={`text-[10px] uppercase font-black px-2 py-0.5 rounded-full border ${
-                    currentStatus === 'shortlisted' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                    currentStatus === 'offered' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' :
-                    'bg-rose-50 text-rose-700 border-rose-200'
-                  }`}>
-                    {currentStatus}
-                  </span>
-                )}
+                <span className={`text-[10px] uppercase font-black px-2 py-0.5 rounded-full border shrink-0 ${stageMeta.badgeClass}`}>
+                  {stageMeta.label}
+                </span>
               </div>
               <p id="candidate-drawer-headline" className="text-xs text-slate-500 font-medium truncate">
                 {activeCandidate.headline || 'Candidate Profile Evaluation'}
@@ -301,6 +350,145 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
             )}
           </div>
 
+          {/* Pipeline Stage Selector */}
+          <div className="border border-slate-200 rounded-2xl p-4 bg-white space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                Pipeline Stage
+              </span>
+              {currentStatus === 'rejected' && activeCandidate.rejection_reason && (
+                <span className="text-[11px] font-medium text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-lg truncate max-w-xs">
+                  Reason: {activeCandidate.rejection_reason}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {PIPELINE_STAGE_LIST.map((stage) => {
+                const isActive = currentStatus === stage.id;
+                const handleGenerateDrawerPrepKit = async () => {
+    setPrepKitState({ isOpen: true, kit: null, isLoading: true });
+    try {
+      const res = await fetchWithAuth('/api/interviews/prep-kit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          candidate_id: candidateId,
+          session_id: activeSessionId || undefined,
+          round_title: 'Technical Interview',
+          duration_minutes: 45,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      setPrepKitState({ isOpen: true, kit: data.prep_kit, isLoading: false });
+    } catch {
+      setPrepKitState({ isOpen: false, kit: null, isLoading: false });
+    }
+  };
+
+  return (
+                  <button
+                    key={stage.id}
+                    type="button"
+                    onClick={() => {
+                      if (stage.id === 'rejected') {
+                        setShowRejectModal(true);
+                      } else {
+                        void handleSetStatus(candidateId, displayName, stage.id, { force: true });
+                      }
+                    }}
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                      isActive
+                        ? `${stage.badgeClass} ring-2 ring-indigo-500/20`
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${stage.dotClass}`} />
+                    {stage.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Recruiter Notes & Stage History */}
+          <div className="border border-slate-200 rounded-2xl p-4 bg-white space-y-3">
+            <span className="text-xs font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+              <MessageSquare className="w-4 h-4 text-indigo-600" />
+              Recruiter Notes ({recruiterNotes.length})
+            </span>
+
+            <form onSubmit={handleSubmitRecruiterNote} className="space-y-2">
+              <textarea
+                rows={2}
+                value={newNoteText}
+                onChange={(e) => setNewNoteText(e.target.value)}
+                placeholder="Add structured interview feedback, follow-up items, or hiring manager notes..."
+                className="w-full px-3 py-2 text-xs text-slate-800 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 resize-none"
+              />
+              <div className="flex items-center justify-between gap-2">
+                {noteError ? (
+                  <span className="text-[11px] text-rose-600 font-medium">{noteError}</span>
+                ) : (
+                  <span className="text-[11px] text-slate-400">Saved to candidate record</span>
+                )}
+                <button
+                  type="submit"
+                  disabled={!newNoteText.trim() || isSavingNote}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold transition cursor-pointer"
+                >
+                  {isSavingNote ? 'Saving...' : 'Add Note'}
+                </button>
+              </div>
+            </form>
+
+            {recruiterNotes.length > 0 && (
+              <div className="space-y-2 max-h-48 overflow-y-auto custom-scrollbar pt-1">
+                {[...recruiterNotes].reverse().map((note) => (
+                  <div
+                    key={note.id}
+                    className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1"
+                  >
+                    <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
+                      {note.content}
+                    </p>
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span className="font-semibold text-slate-500">{note.author}</span>
+                      <span>{new Date(note.created_at).toLocaleString()}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {stageHistory.length > 0 && (
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                  <History className="w-3.5 h-3.5 text-slate-400" />
+                  Stage History
+                </span>
+                <div className="space-y-1.5 max-h-36 overflow-y-auto custom-scrollbar">
+                  {[...stageHistory].reverse().map((entry, idx) => (
+                    <div
+                      key={`${entry.at}-${idx}`}
+                      className="flex items-center justify-between gap-2 text-[11px] text-slate-600 bg-slate-50/70 px-2.5 py-1.5 rounded-lg"
+                    >
+                      <span className="truncate">
+                        <span className="font-semibold">{getStageMeta(entry.from).shortLabel}</span>
+                        {' → '}
+                        <span className="font-bold text-slate-900">{getStageMeta(entry.to).shortLabel}</span>
+                        {entry.reason ? ` (${entry.reason})` : ''}
+                      </span>
+                      <span className="text-[10px] text-slate-400 shrink-0">
+                        {new Date(entry.at).toLocaleDateString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Work Experience / Resume Snippet */}
           {activeCandidate.raw_text && (
             <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50/70 space-y-2">
@@ -339,8 +527,8 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
               <Award className="w-3.5 h-3.5" /> Offer
             </button>
             <button
-              onClick={() => handleSetStatus(candidateId, displayName, 'rejected')}
-              className={`text-xs px-3 py-2 rounded-xl font-bold transition flex items-center gap-1.5 ${
+              onClick={() => setShowRejectModal(true)}
+              className={`text-xs px-3 py-2 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer ${
                 currentStatus === 'rejected'
                   ? 'bg-rose-600 text-white shadow-sm'
                   : 'bg-white border border-rose-300 text-rose-700 hover:bg-rose-50'
@@ -351,8 +539,15 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleGenerateDrawerPrepKit}
+              className="text-xs px-3 py-2 bg-purple-50 border border-purple-200 text-purple-700 font-bold rounded-xl hover:bg-purple-100 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" /> Prep Kit
+            </button>
             <Link
-              href="/dashboard/interviews"
+              href={`/dashboard/interviews?candidateId=${encodeURIComponent(candidateId)}`}
               onClick={handleClose}
               className="text-xs px-3 py-2 bg-white border border-slate-300 text-slate-700 font-bold rounded-xl hover:bg-slate-100 transition flex items-center gap-1.5"
             >
@@ -368,6 +563,26 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
           </div>
         </div>
       </div>
+      <RejectionReasonModal
+        isOpen={showRejectModal}
+        targetLabel={displayName}
+        onCancel={() => setShowRejectModal(false)}
+        onConfirm={(reason) => {
+          setShowRejectModal(false);
+          void handleSetStatus(candidateId, displayName, 'rejected', {
+            force: true,
+            ...(reason ? { reason } : {}),
+          });
+        }}
+      />
+      <PrepKitModal
+        isOpen={prepKitState.isOpen}
+        candidateLabel={displayName}
+        prepKit={prepKitState.kit}
+        isLoading={prepKitState.isLoading}
+        onClose={() => setPrepKitState((prev) => ({ ...prev, isOpen: false }))}
+        onRegenerate={handleGenerateDrawerPrepKit}
+      />
     </div>
   );
 }

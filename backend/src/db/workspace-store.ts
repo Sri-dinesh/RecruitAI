@@ -56,6 +56,7 @@ export interface InterviewInsert {
   scheduledAt: Date | null;
   durationMinutes: number;
   mode: string;
+  meetingLink?: string | null;
   status: string;
   feedback: Record<string, unknown>;
 }
@@ -360,6 +361,7 @@ export function createDrizzleWorkspaceStore(
         scheduledAt: record.scheduledAt,
         durationMinutes: record.durationMinutes,
         mode: record.mode,
+        meetingLink: record.meetingLink ?? null,
         status: record.status,
         feedback: record.feedback,
       });
@@ -377,6 +379,7 @@ export function createDrizzleWorkspaceStore(
           scheduledAt: record.scheduledAt,
           durationMinutes: record.durationMinutes,
           mode: record.mode,
+          meetingLink: record.meetingLink ?? null,
           status: record.status,
           feedback: record.feedback,
         })),
@@ -751,6 +754,7 @@ export function createSqliteWorkspaceStore(
           scheduled_at: record.scheduledAt?.toISOString() ?? null,
           duration_minutes: record.durationMinutes,
           mode: record.mode,
+          meeting_link: record.meetingLink ?? null,
           status: record.status,
           feedback: record.feedback,
         })
@@ -770,6 +774,7 @@ export function createSqliteWorkspaceStore(
             scheduled_at: record.scheduledAt?.toISOString() ?? null,
             duration_minutes: record.durationMinutes,
             mode: record.mode,
+            meeting_link: record.meetingLink ?? null,
             status: record.status,
             feedback: record.feedback,
           })),

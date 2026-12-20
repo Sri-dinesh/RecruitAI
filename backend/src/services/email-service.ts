@@ -16,7 +16,7 @@ import type {
   OutreachStatsResponse,
 } from '../schemas/email.js';
 import { createPaymentService, type PaymentService } from './payment-service.js';
-import { sendEmailDraft } from '../tools/email-tool.js';
+import { sendEmailDraft, type EmailAttachment } from '../tools/email-tool.js';
 import { createLogger } from '../telemetry/logger.js';
 import { HttpError, InsufficientCreditsError, OUTREACH_QUOTA_MESSAGE } from '../types/errors.js';
 
@@ -35,7 +35,11 @@ const logger = createLogger('recruitai.email');
  *   and status statistics.
  */
 
-export type EmailSender = (emailDraft: string, recipientEmail: string) => Promise<string>;
+export type EmailSender = (
+  emailDraft: string,
+  recipientEmail: string,
+  attachments?: readonly EmailAttachment[],
+) => Promise<string>;
 
 export interface EmailServiceOptions {
   readonly config?: AppConfig;
@@ -107,7 +111,11 @@ export class EmailService {
     this.now = options.now ?? (() => new Date());
     this.sender =
       options.sendEmailDraft ??
-      ((draft, recipient) => sendEmailDraft(draft, recipient, { config: this.config }));
+      ((draft, recipient, attachments) =>
+        sendEmailDraft(draft, recipient, {
+          config: this.config,
+          ...(attachments ? { attachments } : {}),
+        }));
   }
 
   private getStore(): OutreachStore {
@@ -115,7 +123,11 @@ export class EmailService {
     return this.store;
   }
 
-  async sendEmail(req: EmailRequest, userId: string): Promise<EmailResponse> {
+  async sendEmail(
+    req: EmailRequest,
+    userId: string,
+    attachments?: readonly EmailAttachment[],
+  ): Promise<EmailResponse> {
     // 1. Candidate outreach quota (structured 402 body, as in Python).
     const currentCredits = await this.paymentService.getUserCredits(userId);
     if (currentCredits <= 0) {
@@ -127,7 +139,7 @@ export class EmailService {
     // 2. Dispatch through the tool.
     let result: string;
     try {
-      result = await this.sender(draft, req.recipient_email);
+      result = await this.sender(draft, req.recipient_email, attachments);
     } catch (error) {
       const refId = randomUUID().replaceAll('-', '').slice(0, 8);
       logger.error(

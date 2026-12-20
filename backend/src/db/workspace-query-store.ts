@@ -114,6 +114,28 @@ export function resolveListOffset(requested?: number): number {
   return Number.isFinite(value) && value > 0 ? value : 0;
 }
 
+export interface NewInterviewRecord {
+  readonly id: string;
+  readonly applicationId: string | null;
+  readonly candidateId: string | null;
+  readonly userId: string;
+  readonly scheduledAt: Date | null;
+  readonly durationMinutes: number;
+  readonly mode: string;
+  readonly meetingLink: string | null;
+  readonly status: string;
+  readonly feedback: Record<string, unknown>;
+}
+
+export interface InterviewUpdatePatch {
+  readonly scheduledAt?: Date | null;
+  readonly durationMinutes?: number;
+  readonly mode?: string;
+  readonly meetingLink?: string | null;
+  readonly status?: string;
+  readonly feedback?: Record<string, unknown>;
+}
+
 export interface WorkspaceQueryStore {
   /**
    * Backing store label for readiness diagnostics. Never a connection string
@@ -208,6 +230,13 @@ export interface WorkspaceQueryStore {
     candidateId: string,
     query?: ListQuery,
   ): Promise<DbRow[]>;
+  getInterview(userId: string, interviewId: string): Promise<DbRow | undefined>;
+  insertInterview(record: NewInterviewRecord): Promise<DbRow>;
+  updateInterview(
+    userId: string,
+    interviewId: string,
+    patch: InterviewUpdatePatch,
+  ): Promise<DbRow | undefined>;
   deleteInterviewsForCandidate(userId: string, candidateId: string): Promise<void>;
 
   // ── Session ↔ candidate links ─────────────────────────────────────────────
@@ -844,6 +873,55 @@ export function createDrizzleWorkspaceQueryStore(
         .where(and(eq(interviews.userId, userId), eq(interviews.candidateId, candidateId)));
     },
 
+    async getInterview(userId, interviewId) {
+      const rows = await db
+        .select()
+        .from(interviews)
+        .where(and(eq(interviews.id, interviewId), eq(interviews.userId, userId)))
+        .limit(1);
+      return rows[0] ? drizzleInterviewRow(rows[0]) : undefined;
+    },
+
+    async insertInterview(record) {
+      const rows = await db
+        .insert(interviews)
+        .values({
+          id: record.id,
+          applicationId: record.applicationId,
+          candidateId: record.candidateId,
+          userId: record.userId,
+          scheduledAt: record.scheduledAt,
+          durationMinutes: record.durationMinutes,
+          mode: record.mode,
+          meetingLink: record.meetingLink,
+          status: record.status,
+          feedback: record.feedback,
+        })
+        .returning();
+      const inserted = rows[0];
+      if (!inserted) {
+        throw new Error('Failed to insert interview record.');
+      }
+      return drizzleInterviewRow(inserted);
+    },
+
+    async updateInterview(userId, interviewId, patch) {
+      const drizzlePatch: Record<string, unknown> = { updatedAt: new Date() };
+      if (patch.scheduledAt !== undefined) drizzlePatch['scheduledAt'] = patch.scheduledAt;
+      if (patch.durationMinutes !== undefined) drizzlePatch['durationMinutes'] = patch.durationMinutes;
+      if (patch.mode !== undefined) drizzlePatch['mode'] = patch.mode;
+      if (patch.meetingLink !== undefined) drizzlePatch['meetingLink'] = patch.meetingLink;
+      if (patch.status !== undefined) drizzlePatch['status'] = patch.status;
+      if (patch.feedback !== undefined) drizzlePatch['feedback'] = patch.feedback;
+
+      const rows = await db
+        .update(interviews)
+        .set(drizzlePatch)
+        .where(and(eq(interviews.id, interviewId), eq(interviews.userId, userId)))
+        .returning();
+      return rows[0] ? drizzleInterviewRow(rows[0]) : undefined;
+    },
+
     async listSessionCandidates(sessionId) {
       const rows = await db
         .select({ candidateId: sessionCandidates.candidateId })
@@ -1447,6 +1525,58 @@ export function createSqliteWorkspaceQueryStore(
         .eq('candidate_id', candidateId)
         .eq('user_id', userId)
         .execute();
+    },
+
+    async getInterview(userId, interviewId) {
+      const rows = db
+        .table('interviews')
+        .select('*')
+        .eq('id', interviewId)
+        .eq('user_id', userId)
+        .limit(1)
+        .execute().data as Record<string, unknown>[];
+      return rows[0] ? sqliteRow('interviews', rows[0]) : undefined;
+    },
+
+    async insertInterview(record) {
+      const rows = db
+        .table('interviews')
+        .insert({
+          id: record.id,
+          application_id: record.applicationId,
+          candidate_id: record.candidateId,
+          user_id: record.userId,
+          scheduled_at: record.scheduledAt?.toISOString() ?? null,
+          duration_minutes: record.durationMinutes,
+          mode: record.mode,
+          meeting_link: record.meetingLink,
+          status: record.status,
+          feedback: record.feedback,
+        })
+        .execute().data as Record<string, unknown>[];
+      return sqliteRow('interviews', rows[0] ?? { id: record.id });
+    },
+
+    async updateInterview(userId, interviewId, patch) {
+      const sqlitePatch: Record<string, unknown> = { updated_at: nowIso() };
+      if (patch.scheduledAt !== undefined) {
+        sqlitePatch['scheduled_at'] = patch.scheduledAt?.toISOString() ?? null;
+      }
+      if (patch.durationMinutes !== undefined) {
+        sqlitePatch['duration_minutes'] = patch.durationMinutes;
+      }
+      if (patch.mode !== undefined) sqlitePatch['mode'] = patch.mode;
+      if (patch.meetingLink !== undefined) sqlitePatch['meeting_link'] = patch.meetingLink;
+      if (patch.status !== undefined) sqlitePatch['status'] = patch.status;
+      if (patch.feedback !== undefined) sqlitePatch['feedback'] = patch.feedback;
+
+      const rows = db
+        .table('interviews')
+        .update(sqlitePatch)
+        .eq('id', interviewId)
+        .eq('user_id', userId)
+        .execute().data as Record<string, unknown>[];
+      return rows[0] ? sqliteRow('interviews', rows[0]) : undefined;
     },
 
     async listSessionCandidates(sessionId) {
