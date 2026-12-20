@@ -153,6 +153,30 @@ export interface Session {
   conversation_history?: Message[] | null;
 }
 
+export interface CreditTransactionItem {
+  id: string;
+  user_id?: string;
+  amount: number;
+  balance_after: number;
+  reason: string;
+  created_at: string;
+}
+
+export interface SubscriptionStatusSummary {
+  user_id: string;
+  plan_id: string;
+  status: string;
+  credits_remaining: number;
+  current_period_end?: string | null;
+}
+
+export const PLAN_QUOTAS: Record<string, number> = {
+  free: 10,
+  starter: 50,
+  pro: 250,
+  agency: 1000,
+};
+
 interface RecruitmentContextType {
   sessions: Session[];
   activeSessionId: string | null;
@@ -162,6 +186,13 @@ interface RecruitmentContextType {
   candidateStatuses: Record<string, CandidateStatus>;
   scheduledInterviews: ScheduledInterview[];
   isBlindHiring: boolean;
+  creditsRemaining: number | null;
+  planId: string;
+  planQuota: number;
+  currentPeriodEnd: string | null;
+  creditTransactions: CreditTransactionItem[];
+  creditsLoading: boolean;
+  refreshCredits: () => Promise<void>;
   messages: ChatMessage[];
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
   apiConnected: boolean;
@@ -318,6 +349,35 @@ export function RecruitmentProvider({ children }: { children: React.ReactNode })
   });
 
   const activeSessionData = sessionDetailQuery.data || null;
+
+  const paymentStatusQuery = useQuery<SubscriptionStatusSummary>({
+    queryKey: ['payment-status'],
+    queryFn: async () => {
+      const res = await fetchWithAuth('/api/payments/status');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+    staleTime: 10_000,
+    refetchOnWindowFocus: true,
+  });
+
+  const creditTransactionsQuery = useQuery<CreditTransactionItem[]>({
+    queryKey: ['credit-transactions'],
+    queryFn: async () => {
+      const res = await fetchWithAuth('/api/payments/transactions');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+    staleTime: 10_000,
+    refetchOnWindowFocus: true,
+  });
+
+  const refreshCredits = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['payment-status'] }),
+      queryClient.invalidateQueries({ queryKey: ['credit-transactions'] }),
+    ]);
+  }, [queryClient]);
 
   // Real-time synchronization: sync conversation history from active session into shared messages state
   useEffect(() => {
@@ -479,15 +539,16 @@ export function RecruitmentProvider({ children }: { children: React.ReactNode })
     }
   }, [queryClient]);
 
-  // Refresh active campaign data and sessions via TanStack Query invalidation
+  // Refresh active campaign data, sessions, and credit balance via TanStack Query invalidation
   const refreshData = useCallback(async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['sessions'] }),
       activeSessionId
         ? queryClient.invalidateQueries({ queryKey: ['session', activeSessionId] })
         : Promise.resolve(),
+      refreshCredits(),
     ]);
-  }, [queryClient, activeSessionId]);
+  }, [queryClient, activeSessionId, refreshCredits]);
 
   // Reset all recruitment workspace data for a 100% fresh start
   const resetAllData = useCallback(async () => {
@@ -566,10 +627,18 @@ export function RecruitmentProvider({ children }: { children: React.ReactNode })
       if (res.ok) {
         const data = await res.json();
         await refreshData();
-        return { success: true, count: data.count || files.length };
+        const successCount = Array.isArray(data)
+          ? data.filter((item: { status?: string }) => item?.status === 'success').length
+          : data.count || files.length;
+        return { success: true, count: successCount };
       } else {
         const err = await res.json().catch(() => ({ detail: 'Upload failed' }));
-        return { success: false, error: err.detail || 'Upload failed' };
+        const msg =
+          typeof err.detail === 'string'
+            ? err.detail
+            : err.detail?.message || 'Upload failed';
+        await refreshCredits();
+        return { success: false, error: msg };
       }
     } catch (err: any) {
       return { success: false, error: err?.message || 'Error uploading resumes' };
@@ -834,6 +903,17 @@ export function RecruitmentProvider({ children }: { children: React.ReactNode })
 
   const activeSession = sessions.find((s) => s.id === activeSessionId) || activeSessionData;
   const loading = sessionsQuery.isLoading || (!!activeSessionId && sessionDetailQuery.isLoading) || isMutating;
+  const planId = paymentStatusQuery.data?.plan_id || 'free';
+  const planQuota = PLAN_QUOTAS[planId.toLowerCase()] ?? 10;
+  const creditsRemaining =
+    typeof paymentStatusQuery.data?.credits_remaining === 'number'
+      ? paymentStatusQuery.data.credits_remaining
+      : null;
+  const currentPeriodEnd = paymentStatusQuery.data?.current_period_end ?? null;
+  const creditTransactions = Array.isArray(creditTransactionsQuery.data)
+    ? creditTransactionsQuery.data
+    : [];
+  const creditsLoading = paymentStatusQuery.isFetching || creditTransactionsQuery.isFetching;
 
   return (
     <RecruitmentContext.Provider
@@ -846,6 +926,13 @@ export function RecruitmentProvider({ children }: { children: React.ReactNode })
         candidateStatuses,
         scheduledInterviews,
         isBlindHiring,
+        creditsRemaining,
+        planId,
+        planQuota,
+        currentPeriodEnd,
+        creditTransactions,
+        creditsLoading,
+        refreshCredits,
         messages,
         setMessages,
         apiConnected,

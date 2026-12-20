@@ -79,6 +79,7 @@ function InterviewsPageContent() {
     setInspectedCandidate,
     activeSessionId,
     refreshData,
+    refreshCredits,
     jd,
   } = useRecruitment();
 
@@ -231,6 +232,7 @@ function InterviewsPageContent() {
       }
       showToast('success', `Calendar invite (.ics) sent (${data.dispatch?.dispatch_type || 'dispatched'}).`);
       await refreshData();
+      void refreshCredits();
     } catch (err: unknown) {
       showToast('error', getErrorMessage(err, 'Failed to send calendar invite.'));
     } finally {
@@ -267,6 +269,7 @@ function InterviewsPageContent() {
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
       setPrepModalState((prev) => ({ ...prev, prepKit: data.prep_kit, isLoading: false }));
       await refreshData();
+      void refreshCredits();
     } catch (err: unknown) {
       setPrepModalState((prev) => ({ ...prev, isOpen: false, isLoading: false }));
       showToast('error', getErrorMessage(err, 'Failed to generate prep kit.'));
@@ -285,6 +288,7 @@ function InterviewsPageContent() {
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
       setPrepModalState((prev) => ({ ...prev, prepKit: data.prep_kit, isLoading: false }));
       await refreshData();
+      void refreshCredits();
     } catch (err: unknown) {
       setPrepModalState((prev) => ({ ...prev, isLoading: false }));
       showToast('error', getErrorMessage(err, 'Failed to regenerate prep kit.'));

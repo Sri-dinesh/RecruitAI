@@ -18,6 +18,7 @@ import { useAuth } from '@/context/AuthContext';
 interface AppHeaderProps {
   onOpenMobileMenu: () => void;
   onOpenSettings: () => void;
+  onOpenBilling?: () => void;
 }
 
 const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
@@ -30,9 +31,9 @@ const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
   '/dashboard/outreach': { title: 'Outreach & Dispatcher', subtitle: 'Context-aware candidate email drafting and human-gated outreach dispatch' },
 };
 
-export default function AppHeader({ onOpenMobileMenu, onOpenSettings }: AppHeaderProps) {
+export default function AppHeader({ onOpenMobileMenu, onOpenSettings, onOpenBilling }: AppHeaderProps) {
   const pathname = usePathname() || '/dashboard';
-  const { isBlindHiring, setIsBlindHiring, apiConnected, jd } = useRecruitment();
+  const { isBlindHiring, setIsBlindHiring, apiConnected, jd, creditsRemaining } = useRecruitment();
   const { profile } = useAuth();
 
   const currentMeta = PAGE_TITLES[pathname] || {
@@ -99,13 +100,20 @@ export default function AppHeader({ onOpenMobileMenu, onOpenSettings }: AppHeade
         {/* Upgrade / Billing Quota CTA */}
         <button
           type="button"
-          onClick={onOpenSettings}
-          className="text-[11px] font-semibold px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-900 hover:bg-indigo-100 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
-          title="Manage Subscription & Candidate Analysis Credits"
+          onClick={onOpenBilling ?? onOpenSettings}
+          className={`text-[11px] font-semibold px-2.5 py-1.5 rounded-xl border transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${
+            creditsRemaining === 0
+              ? 'border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100'
+              : creditsRemaining !== null && creditsRemaining <= 3
+              ? 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100'
+              : 'border-indigo-200 bg-indigo-50 text-indigo-900 hover:bg-indigo-100'
+          }`}
+          title="View Credit Balance, Usage Ledger & Plan Quota"
         >
-          <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-          <span className="hidden sm:inline">Upgrade & Credits</span>
-          <span className="sm:hidden">Quota</span>
+          <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+          <span>
+            {creditsRemaining !== null ? `${creditsRemaining} Credits` : 'Quota'}
+          </span>
         </button>
 
         {/* Settings button */}

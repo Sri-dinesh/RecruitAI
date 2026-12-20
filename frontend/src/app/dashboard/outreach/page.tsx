@@ -126,7 +126,9 @@ export default function OutreachPage() {
     maskName,
     maskEmail,
     handleSetStatus,
-    activeSessionId
+    activeSessionId,
+    creditsRemaining,
+    refreshCredits,
   } = useRecruitment();
 
   const [selectedCandidateId, setSelectedCandidateId] = useState('');
@@ -140,10 +142,9 @@ export default function OutreachPage() {
   const [dispatchStatus, setDispatchStatus] = useState<string | null>(null);
   const [quotaExceededError, setQuotaExceededError] = useState<string | null>(null);
 
-  // Outreach history & quota state
+  // Outreach history state
   const [history, setHistory] = useState<OutreachLog[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
-  const [creditsRemaining, setCreditsRemaining] = useState<number | null>(null);
   const [previewItem, setPreviewItem] = useState<OutreachLog | null>(null);
 
   const fetchHistory = async () => {
@@ -161,22 +162,10 @@ export default function OutreachPage() {
     }
   };
 
-  const fetchCredits = async () => {
-    try {
-      const res = await fetchWithAuth('/api/payments/transactions');
-      if (res.ok) {
-        const data = await res.json();
-        setCreditsRemaining(data.credits_balance ?? null);
-      }
-    } catch {
-      // Fallback silently if offline/unreachable
-    }
-  };
-
   useEffect(() => {
     fetchHistory();
-    fetchCredits();
-  }, []);
+    void refreshCredits();
+  }, [refreshCredits]);
 
   // Initialize selected candidate
   useEffect(() => {
@@ -272,14 +261,12 @@ export default function OutreachPage() {
 
       const data = await res.json().catch(() => ({ status: 'sent' }));
       const serverMsg: string = data.status || 'Email dispatched';
-      if (typeof data.credits_remaining === 'number') {
-        setCreditsRemaining(data.credits_remaining);
-      }
       setDispatchStatus(`${serverMsg} → ${activeCandidate.name} (${trimmedEmail})`);
       setTimeout(() => setDispatchStatus(null), 6000);
 
-      // Refresh recent logs
+      // Refresh recent logs and live credit balance/ledger
       fetchHistory();
+      void refreshCredits();
     } catch (err: any) {
       setDispatchStatus(`Dispatch error: ${err.message}`);
       setTimeout(() => setDispatchStatus(null), 6000);

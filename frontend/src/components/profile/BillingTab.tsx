@@ -12,9 +12,9 @@ import {
   RefreshCw,
   Receipt
 } from 'lucide-react';
-import { fetchWithAuth } from '@/lib/apiClient';
 import { openRazorpayCheckout } from '@/lib/razorpay';
 import { useAuth } from '@/context/AuthContext';
+import { useRecruitment } from '@/context/RecruitmentContext';
 
 interface PricingTier {
   id: string;
@@ -71,56 +71,27 @@ const TIERS: PricingTier[] = [
   },
 ];
 
-interface SubscriptionStatus {
-  user_id: string;
-  plan_id: string;
-  status: string;
-  credits_remaining: number;
-  current_period_end?: string | null;
-}
-
-interface TransactionItem {
-  id: string;
-  amount: number;
-  balance_after: number;
-  reason: string;
-  created_at: string;
-}
-
 export const BillingTab: React.FC = () => {
   const { user, profile } = useAuth();
-  const [subStatus, setSubStatus] = useState<SubscriptionStatus | null>(null);
-  const [transactions, setTransactions] = useState<TransactionItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    creditsRemaining: liveCredits,
+    planId: currentPlan,
+    planQuota,
+    currentPeriodEnd,
+    creditTransactions: transactions,
+    creditsLoading: loading,
+    refreshCredits,
+  } = useRecruitment();
   const [upgradingPlan, setUpgradingPlan] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
-  const loadBillingData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const [statusRes, txRes] = await Promise.all([
-        fetchWithAuth('/api/payments/status'),
-        fetchWithAuth('/api/payments/transactions'),
-      ]);
-
-      if (statusRes.ok) {
-        const data = await statusRes.json();
-        setSubStatus(data);
-      }
-      if (txRes.ok) {
-        const txData = await txRes.json();
-        setTransactions(txData);
-      }
-    } catch (e: any) {
-      console.error('Failed to load billing status:', e);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadBillingData = useCallback(() => {
+    void refreshCredits();
+  }, [refreshCredits]);
 
   useEffect(() => {
-    loadBillingData();
-  }, [loadBillingData]);
+    void refreshCredits();
+  }, [refreshCredits]);
 
   const handleUpgrade = (tierId: string) => {
     setUpgradingPlan(tierId);
@@ -130,13 +101,13 @@ export const BillingTab: React.FC = () => {
       planId: tierId,
       userName: profile?.full_name || user?.user_metadata?.full_name || 'Recruiter',
       userEmail: user?.email || '',
-      onSuccess: (data) => {
+      onSuccess: () => {
         setUpgradingPlan(null);
         setMessage({
           text: `Success! You are now subscribed to ${tierId.toUpperCase()}. Added candidate quota!`,
           type: 'success',
         });
-        loadBillingData();
+        void refreshCredits();
       },
       onError: (err) => {
         setUpgradingPlan(null);
@@ -147,8 +118,14 @@ export const BillingTab: React.FC = () => {
     });
   };
 
-  const currentPlan = subStatus?.plan_id || 'free';
-  const creditsRemaining = subStatus?.credits_remaining ?? 10;
+  const creditsRemaining = liveCredits ?? 10;
+  const quotaPct = Math.min(100, Math.max(0, Math.round((creditsRemaining / Math.max(1, planQuota)) * 100)));
+  const totalSpent = transactions
+    .filter((tx) => tx.amount < 0)
+    .reduce((sum, tx) => sum + Math.abs(tx.amount), 0);
+  const totalGranted = transactions
+    .filter((tx) => tx.amount > 0)
+    .reduce((sum, tx) => sum + tx.amount, 0);
 
   return (
     <div className="space-y-6">
@@ -183,10 +160,10 @@ export const BillingTab: React.FC = () => {
             <h2 className="text-xl font-bold text-slate-900 mt-1 capitalize">
               {currentPlan === 'free' ? 'Free Community Tier' : `${currentPlan} Recruiter`}
             </h2>
-            {subStatus?.current_period_end && (
+            {currentPeriodEnd && (
               <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-slate-400" />
-                Renews on {new Date(subStatus.current_period_end).toLocaleDateString()}
+                Renews on {new Date(currentPeriodEnd).toLocaleDateString()}
               </p>
             )}
           </div>
@@ -195,31 +172,39 @@ export const BillingTab: React.FC = () => {
             <span className="text-xs text-slate-400 font-semibold uppercase tracking-wider">Evaluation Quota</span>
             <div className="flex items-baseline gap-1 mt-1">
               <span className="text-3xl font-extrabold text-slate-900">{creditsRemaining}</span>
-              <span className="text-xs text-slate-500 font-medium">credits available</span>
+              <span className="text-xs text-slate-500 font-medium">/ {planQuota} credits available</span>
             </div>
-            <span className="text-[11px] text-slate-400 mt-0.5">1 credit = 1 candidate rubric screening</span>
+            <span className="text-[11px] text-slate-400 mt-0.5">1 credit = 1 screening, evaluation, outreach, or AI prep kit</span>
           </div>
         </div>
 
         {/* Quota Gauge */}
         <div className="mt-4 pt-2">
           <div className="flex justify-between text-xs text-slate-600 mb-1.5">
-            <span className="font-medium">Quota Health</span>
-            <span className="font-semibold text-brand-primary">
-              {creditsRemaining > 10 ? 'Healthy' : creditsRemaining > 0 ? 'Low' : 'Exhausted'}
+            <span className="font-medium">Quota Health ({quotaPct}%)</span>
+            <span
+              className={`font-semibold ${
+                creditsRemaining === 0
+                  ? 'text-rose-600'
+                  : quotaPct <= 30
+                  ? 'text-amber-600'
+                  : 'text-emerald-600'
+              }`}
+            >
+              {creditsRemaining === 0 ? 'Exhausted' : quotaPct <= 30 ? 'Low' : 'Healthy'}
             </span>
           </div>
           <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
             <div
               className={`h-full transition-all duration-500 rounded-full ${
-                creditsRemaining > 20
-                  ? 'bg-emerald-500'
-                  : creditsRemaining > 5
+                creditsRemaining === 0
+                  ? 'bg-rose-500'
+                  : quotaPct <= 30
                   ? 'bg-amber-500'
-                  : 'bg-rose-500'
+                  : 'bg-emerald-500'
               }`}
               style={{
-                width: `${Math.min(100, Math.max(10, (creditsRemaining / 50) * 100))}%`,
+                width: `${creditsRemaining === 0 ? 0 : Math.max(6, quotaPct)}%`,
               }}
             />
           </div>
@@ -320,29 +305,66 @@ export const BillingTab: React.FC = () => {
       </div>
 
       {/* Credit Ledger / Audit History */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-6 shadow-xs">
-        <div className="flex items-center gap-2 mb-4">
-          <Receipt className="w-4 h-4 text-brand-primary" />
-          <h3 className="text-sm font-bold text-slate-900">Credit Audit Ledger</h3>
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-6 shadow-xs space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Receipt className="w-4 h-4 text-brand-primary" />
+            <h3 className="text-sm font-bold text-slate-900">Credit Usage &amp; Audit Ledger</h3>
+          </div>
+          <span className="text-[11px] text-slate-400 font-medium">
+            {transactions.length} event{transactions.length === 1 ? '' : 's'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2.5">
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+              Available
+            </span>
+            <span className="text-base font-extrabold text-slate-900">{creditsRemaining}</span>
+          </div>
+          <div className="p-3 rounded-xl bg-rose-50/50 border border-rose-200/70">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500 block">
+              Total Spent
+            </span>
+            <span className="text-base font-extrabold text-rose-700">{totalSpent}</span>
+          </div>
+          <div className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/70">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 block">
+              Total Granted
+            </span>
+            <span className="text-base font-extrabold text-emerald-700">+{totalGranted}</span>
+          </div>
         </div>
 
         {transactions.length === 0 ? (
-          <p className="text-xs text-slate-400 py-3 text-center">No recent credit activity recorded.</p>
+          <p className="text-xs text-slate-400 py-3 text-center">No credit spend or top-ups recorded yet.</p>
         ) : (
-          <div className="divide-y divide-slate-100 max-h-48 overflow-y-auto custom-scrollbar">
-            {transactions.slice(0, 10).map((tx) => (
+          <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto custom-scrollbar">
+            {transactions.slice(0, 50).map((tx) => (
               <div key={tx.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                 <div className="min-w-0">
-                  <p className="font-medium text-slate-800 truncate">{tx.reason}</p>
-                  <p className="text-[10px] text-slate-400">{new Date(tx.created_at).toLocaleString()}</p>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded ${
+                        tx.amount > 0
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-slate-100 text-slate-600 border border-slate-200'
+                      }`}
+                    >
+                      {tx.amount > 0 ? 'Added' : 'Spent'}
+                    </span>
+                    <p className="font-medium text-slate-800 truncate">{tx.reason}</p>
+                  </div>
+                  <p className="text-[10px] text-slate-400 mt-0.5">{new Date(tx.created_at).toLocaleString()}</p>
                 </div>
                 <div className="text-right shrink-0">
                   <span
                     className={`font-bold ${
-                      tx.amount > 0 ? 'text-emerald-600' : 'text-slate-600'
+                      tx.amount > 0 ? 'text-emerald-600' : 'text-rose-600'
                     }`}
                   >
-                    {tx.amount > 0 ? `+${tx.amount}` : tx.amount} credits
+                    {tx.amount > 0 ? `+${tx.amount}` : tx.amount} credit{Math.abs(tx.amount) === 1 ? '' : 's'}
                   </span>
                   <p className="text-[10px] text-slate-400">Balance: {tx.balance_after}</p>
                 </div>

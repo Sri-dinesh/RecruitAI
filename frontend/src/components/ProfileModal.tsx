@@ -64,6 +64,7 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'profile' }
   // Hydrate fields from user / profile on open
   useEffect(() => {
     if (isOpen) {
+      setActiveTab(initialTab);
       setFullName(profile?.full_name || user?.user_metadata?.full_name || '');
       setPhone(profile?.phone || '');
       setRole(profile?.role || 'recruiter');
@@ -85,7 +86,7 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'profile' }
       setSaveSuccess(false);
       setSaveError('');
     }
-  }, [isOpen, profile, user]);
+  }, [isOpen, initialTab, profile, user]);
 
   const modalRef = useRef<HTMLDivElement>(null);
 

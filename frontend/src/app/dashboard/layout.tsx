@@ -11,12 +11,17 @@ import CandidateDrawer from '@/components/candidates/CandidateDrawer';
 function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
   const [isOpenMobile, setIsOpenMobile] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
-  const [profileModalTab, setProfileModalTab] = useState<'profile' | 'preferences' | 'security'>('profile');
+  const [profileModalTab, setProfileModalTab] = useState<'profile' | 'preferences' | 'billing' | 'notifications' | 'security'>('profile');
   const pathname = usePathname();
   const isCopilot = pathname === '/dashboard/copilot';
 
   const handleOpenSettings = () => {
     setProfileModalTab('preferences');
+    setIsProfileModalOpen(true);
+  };
+
+  const handleOpenBilling = () => {
+    setProfileModalTab('billing');
     setIsProfileModalOpen(true);
   };
 
@@ -35,6 +40,7 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
         <AppHeader 
           onOpenMobileMenu={() => setIsOpenMobile(true)}
           onOpenSettings={handleOpenSettings}
+          onOpenBilling={handleOpenBilling}
         />
 
         {/* Page Content Area */}

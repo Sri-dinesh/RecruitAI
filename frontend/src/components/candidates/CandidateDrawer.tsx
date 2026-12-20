@@ -29,6 +29,7 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
     candidateStatuses, 
     handleSetStatus,
     handleAddNote,
+    refreshCredits,
     maskName, 
     maskEmail, 
     maskPhone,
@@ -110,8 +111,15 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) {
+        const msg =
+          typeof data.detail === 'string'
+            ? data.detail
+            : data.detail?.message || `HTTP ${res.status}`;
+        throw new Error(msg);
+      }
       setPrepKitState({ isOpen: true, kit: data.prep_kit, isLoading: false });
+      void refreshCredits();
     } catch {
       setPrepKitState({ isOpen: false, kit: null, isLoading: false });
     }
@@ -379,8 +387,15 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) {
+        const msg =
+          typeof data.detail === 'string'
+            ? data.detail
+            : data.detail?.message || `HTTP ${res.status}`;
+        throw new Error(msg);
+      }
       setPrepKitState({ isOpen: true, kit: data.prep_kit, isLoading: false });
+      void refreshCredits();
     } catch {
       setPrepKitState({ isOpen: false, kit: null, isLoading: false });
     }
