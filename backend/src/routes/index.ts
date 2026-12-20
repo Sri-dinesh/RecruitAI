@@ -146,6 +146,7 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
     createEmailRouter({
       ...(options.config === undefined ? {} : { config: options.config }),
       auth: authed,
+      ...(options.paymentService === undefined ? {} : { paymentService: options.paymentService }),
       ...(options.emailService === undefined ? {} : { emailService: options.emailService }),
     }),
   );
@@ -154,6 +155,7 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
     createIngestRouter({
       ...(options.config === undefined ? {} : { config: options.config }),
       auth: authed,
+      ...(options.paymentService === undefined ? {} : { paymentService: options.paymentService }),
       ...(options.ingestionService === undefined
         ? {}
         : { ingestionService: options.ingestionService }),
@@ -216,6 +218,7 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
       ...(options.evaluationService === undefined
         ? {}
         : { evaluationService: options.evaluationService }),
+      ...(options.paymentService === undefined ? {} : { paymentService: options.paymentService }),
     }),
   );
   // `routes_evaluate.py` declares `/candidates/...` and `/export/ats` without a
@@ -229,6 +232,7 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
       ...(options.evaluationService === undefined
         ? {}
         : { evaluationService: options.evaluationService }),
+      ...(options.paymentService === undefined ? {} : { paymentService: options.paymentService }),
     }),
   );
   return router;

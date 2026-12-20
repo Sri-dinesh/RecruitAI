@@ -20,7 +20,12 @@ import {
   SUPPORTED_EXTENSIONS,
   type IngestionService,
 } from '../services/ingestion-service.js';
-import { HttpError } from '../types/errors.js';
+import {
+  createPaymentService,
+  PaymentValidationError,
+  type PaymentService,
+} from '../services/payment-service.js';
+import { EVALUATION_QUOTA_MESSAGE, HttpError, InsufficientCreditsError } from '../types/errors.js';
 import { ValidationError } from '../schemas/validation.js';
 
 /**
@@ -39,6 +44,7 @@ import { ValidationError } from '../schemas/validation.js';
 export interface IngestRouterOptions {
   readonly config?: AppConfig;
   readonly ingestionService?: IngestionService;
+  readonly paymentService?: Pick<PaymentService, 'getUserCredits' | 'consumeCredits'>;
   /** Pre-built auth middleware (the API router shares one instance). */
   readonly auth?: RequestHandler;
 }
@@ -60,6 +66,9 @@ export function createIngestRouter(options: IngestRouterOptions = {}): Router {
   const service =
     options.ingestionService ??
     createIngestionService(options.config === undefined ? {} : { config: options.config });
+  const payment =
+    options.paymentService ??
+    createPaymentService(options.config === undefined ? {} : { config: options.config });
   const auth =
     options.auth ?? (options.config ? requireAuth({ config: options.config }) : requireAuth());
 
@@ -75,6 +84,11 @@ export function createIngestRouter(options: IngestRouterOptions = {}): Router {
       throw new HttpError(400, 'No resume files were provided.');
     }
 
+    let remainingCredits = await payment.getUserCredits(userId);
+    if (remainingCredits <= 0) {
+      throw new InsufficientCreditsError(EVALUATION_QUOTA_MESSAGE);
+    }
+
     const results: IngestResult[] = [];
     let hasSuccess = false;
     let hasFailure = false;
@@ -82,6 +96,16 @@ export function createIngestRouter(options: IngestRouterOptions = {}): Router {
     for (const upload of uploadList) {
       const rawName = upload.originalname || 'resume.pdf';
       try {
+        if (remainingCredits <= 0) {
+          hasFailure = true;
+          results.push({
+            filename: rawName,
+            status: 'failed',
+            error: EVALUATION_QUOTA_MESSAGE,
+          });
+          continue;
+        }
+
         if (upload.sizeExceeded) {
           hasFailure = true;
           results.push({
@@ -133,6 +157,21 @@ export function createIngestRouter(options: IngestRouterOptions = {}): Router {
 
         // 2. Persist, score against the session JD, and embed chunks.
         const candidate = await service.ingestCandidateObject(parsed, userId, form.session_id);
+        let updatedCredits = remainingCredits;
+        try {
+          const consumption = await payment.consumeCredits(
+            userId,
+            1,
+            `Candidate resume screening: ${candidate.name}`,
+          );
+          updatedCredits = consumption.credits_remaining;
+          remainingCredits = updatedCredits;
+        } catch (creditErr) {
+          if (creditErr instanceof PaymentValidationError) {
+            throw new InsufficientCreditsError(EVALUATION_QUOTA_MESSAGE);
+          }
+          remainingCredits = Math.max(0, remainingCredits - 1);
+        }
         hasSuccess = true;
         const item: IngestSuccess = {
           ...candidate,
@@ -140,6 +179,7 @@ export function createIngestRouter(options: IngestRouterOptions = {}): Router {
           status: 'success',
           candidate_id: candidate.candidate_id,
           name: candidate.name,
+          credits_remaining: updatedCredits,
         };
         results.push(item);
       } catch (error) {

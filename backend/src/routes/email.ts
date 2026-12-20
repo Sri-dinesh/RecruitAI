@@ -11,6 +11,7 @@ import {
   type EmailRequest,
 } from '../schemas/email.js';
 import { createEmailService, type EmailService } from '../services/email-service.js';
+import type { PaymentService } from '../services/payment-service.js';
 
 /**
  * Port of the three routes in `backend/app/api/routes_email.py`.
@@ -23,6 +24,7 @@ import { createEmailService, type EmailService } from '../services/email-service
 export interface EmailRouterOptions {
   readonly config?: AppConfig;
   readonly emailService?: EmailService;
+  readonly paymentService?: PaymentService;
   /** Pre-built auth middleware (the API router shares one instance). */
   readonly auth?: RequestHandler;
 }
@@ -31,7 +33,10 @@ export function createEmailRouter(options: EmailRouterOptions = {}): Router {
   const router = Router();
   const service =
     options.emailService ??
-    createEmailService(options.config === undefined ? {} : { config: options.config });
+    createEmailService({
+      ...(options.config === undefined ? {} : { config: options.config }),
+      ...(options.paymentService === undefined ? {} : { paymentService: options.paymentService }),
+    });
   const auth =
     options.auth ?? (options.config ? requireAuth({ config: options.config }) : requireAuth());
 

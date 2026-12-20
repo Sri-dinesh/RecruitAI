@@ -15,7 +15,11 @@ import type {
   OutreachLogItem,
   OutreachStatsResponse,
 } from '../schemas/email.js';
-import { createPaymentService, type PaymentService } from './payment-service.js';
+import {
+  createPaymentService,
+  PaymentValidationError,
+  type PaymentService,
+} from './payment-service.js';
 import { sendEmailDraft, type EmailAttachment } from '../tools/email-tool.js';
 import { createLogger } from '../telemetry/logger.js';
 import { HttpError, InsufficientCreditsError, OUTREACH_QUOTA_MESSAGE } from '../types/errors.js';
@@ -193,17 +197,21 @@ export class EmailService {
       throw new HttpError(500, `SMTP dispatch failure: ${result}`);
     }
 
-    // 4. Deduct one credit for successful outreach (best effort).
-    let updatedCredits = currentCredits;
+    // 4. Deduct one credit for successful outreach.
+    let updatedCredits: number;
     try {
       const consumption = await this.paymentService.consumeCredits(
         userId,
         1,
         `Candidate outreach email to ${req.recipient_email}`,
       );
-      updatedCredits = consumption.credits_remaining ?? currentCredits - 1;
+      updatedCredits = consumption.credits_remaining;
     } catch (error) {
+      if (error instanceof PaymentValidationError) {
+        throw new InsufficientCreditsError(OUTREACH_QUOTA_MESSAGE);
+      }
       logger.warn(`Credit consumption notice during email dispatch: ${errorMessage(error)}`);
+      updatedCredits = await this.paymentService.getUserCredits(userId);
     }
 
     // 5. Persist the audit log (best effort).

@@ -6,7 +6,9 @@ import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { loadConfig, type AppConfig } from '../src/config/index.js';
 import { FallbackDatabase } from '../src/db/fallback.js';
+import { createSqlitePaymentStore } from '../src/db/payment-store.js';
 import { createSqliteWorkspaceStore } from '../src/db/workspace-store.js';
+import { createPaymentService } from '../src/services/payment-service.js';
 import { InMemoryChatJobManager } from '../src/jobs/in-memory-job-manager.js';
 import { CampaignService, type ExecuteAgentTurnInput } from '../src/services/campaign-service.js';
 import { IngestionService } from '../src/services/ingestion-service.js';
@@ -112,11 +114,17 @@ async function withClientApp<T>(fn: (harness: ClientHarness) => Promise<T> | T):
       now: () => NOW,
     });
 
+    const paymentService = createPaymentService({
+      config,
+      store: createSqlitePaymentStore(db),
+    });
+
     const app = createApp({
       config,
       campaignService,
       chatJobManager,
       ingestionService,
+      paymentService,
     });
     return await fn({ app, db });
   } finally {

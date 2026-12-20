@@ -15,9 +15,14 @@ import type {
   SendInterviewInviteRequest,
   UpdateInterviewRequest,
 } from '../schemas/interviews.js';
-import { HttpError } from '../types/errors.js';
+import { EVALUATION_QUOTA_MESSAGE, HttpError, InsufficientCreditsError } from '../types/errors.js';
 import { createEmailService, type EmailService } from './email-service.js';
 import { createEvaluationService, type EvaluationService } from './evaluation-service.js';
+import {
+  createPaymentService,
+  PaymentValidationError,
+  type PaymentService,
+} from './payment-service.js';
 import { buildInterviewIcs } from './ics-generator.js';
 import { generateInterviewPrepKit } from './interview-prep-service.js';
 import { asJsonObject } from './session-service.js';
@@ -28,6 +33,7 @@ export interface InterviewServiceOptions {
   readonly queryStore?: WorkspaceQueryStore;
   readonly emailService?: EmailService;
   readonly evaluationService?: EvaluationService;
+  readonly paymentService?: Pick<PaymentService, 'getUserCredits' | 'consumeCredits'>;
   readonly callLlmImpl?: typeof callLlm;
   readonly now?: () => Date;
 }
@@ -69,6 +75,7 @@ export class InterviewService {
   private store: WorkspaceQueryStore | undefined;
   private readonly emailService: EmailService | undefined;
   private readonly evaluationService: EvaluationService | undefined;
+  private readonly paymentService: Pick<PaymentService, 'getUserCredits' | 'consumeCredits'> | undefined;
   private readonly callLlmImpl: typeof callLlm | undefined;
   private readonly now: () => Date;
 
@@ -77,8 +84,37 @@ export class InterviewService {
     this.store = options.queryStore;
     this.emailService = options.emailService;
     this.evaluationService = options.evaluationService;
+    this.paymentService = options.paymentService;
     this.callLlmImpl = options.callLlmImpl;
     this.now = options.now ?? (() => new Date());
+  }
+
+  private getPaymentService(): Pick<PaymentService, 'getUserCredits' | 'consumeCredits'> {
+    if (this.paymentService) return this.paymentService;
+    return createPaymentService(this.config === undefined ? {} : { config: this.config });
+  }
+
+  private async ensurePrepKitCredit(userId: string): Promise<void> {
+    const credits = await this.getPaymentService().getUserCredits(userId);
+    if (credits <= 0) {
+      throw new InsufficientCreditsError(EVALUATION_QUOTA_MESSAGE);
+    }
+  }
+
+  private async deductPrepKitCredit(userId: string, candidateName: string): Promise<number> {
+    try {
+      const result = await this.getPaymentService().consumeCredits(
+        userId,
+        1,
+        `AI Interview Prep Kit: ${candidateName}`,
+      );
+      return result.credits_remaining;
+    } catch (error) {
+      if (error instanceof PaymentValidationError) {
+        throw new InsufficientCreditsError(EVALUATION_QUOTA_MESSAGE);
+      }
+      return this.getPaymentService().getUserCredits(userId);
+    }
   }
 
   private getStore(): WorkspaceQueryStore {
@@ -90,7 +126,12 @@ export class InterviewService {
 
   private getEmailService(): EmailService {
     if (this.emailService) return this.emailService;
-    return createEmailService(this.config === undefined ? {} : { config: this.config });
+    return createEmailService({
+      ...(this.config === undefined ? {} : { config: this.config }),
+      ...(this.paymentService && 'getPlans' in this.paymentService
+        ? { paymentService: this.paymentService as PaymentService }
+        : {}),
+    });
   }
 
   private getEvaluationService(): EvaluationService {
@@ -266,6 +307,7 @@ export class InterviewService {
 
     let prepKit: InterviewPrepKit | null = null;
     if (req.generate_prep_kit) {
+      await this.ensurePrepKitCredit(userId);
       prepKit = await generateInterviewPrepKit({
         candidate: candidateContext,
         job: jobContext,
@@ -275,6 +317,7 @@ export class InterviewService {
         ...(this.callLlmImpl === undefined ? {} : { callLlmImpl: this.callLlmImpl }),
         now: this.now,
       });
+      await this.deductPrepKitCredit(userId, candidateContext.name);
     }
 
     const feedback: Record<string, unknown> = {
@@ -377,14 +420,18 @@ export class InterviewService {
     );
   }
 
-  async generateStandalonePrepKit(req: GeneratePrepKitRequest, userId: string): Promise<InterviewPrepKit> {
+  async generateStandalonePrepKit(
+    req: GeneratePrepKitRequest,
+    userId: string,
+  ): Promise<{ prep_kit: InterviewPrepKit; credits_remaining: number }> {
     const normUserId = toUuidStr(userId);
     const { candidateContext, jobContext } = await this.resolvePrepContext(
       normUserId,
       req.candidate_id,
       req.session_id,
     );
-    return generateInterviewPrepKit({
+    await this.ensurePrepKitCredit(userId);
+    const prepKit = await generateInterviewPrepKit({
       candidate: candidateContext,
       job: jobContext,
       roundTitle: req.round_title,
@@ -393,6 +440,8 @@ export class InterviewService {
       ...(this.callLlmImpl === undefined ? {} : { callLlmImpl: this.callLlmImpl }),
       now: this.now,
     });
+    const creditsRemaining = await this.deductPrepKitCredit(userId, candidateContext.name);
+    return { prep_kit: prepKit, credits_remaining: creditsRemaining };
   }
 
   async generatePrepKitForInterview(interviewId: string, userId: string): Promise<DbRow> {
@@ -422,6 +471,7 @@ export class InterviewService {
       null,
     );
 
+    await this.ensurePrepKitCredit(userId);
     const prepKit = await generateInterviewPrepKit({
       candidate: candidateContext,
       job: jobContext,
@@ -434,10 +484,12 @@ export class InterviewService {
 
     feedback['prep_kit'] = prepKit;
     const updated = await store.updateInterview(normUserId, interviewId, { feedback });
+    const creditsRemaining = await this.deductPrepKitCredit(userId, candidateContext.name);
 
     return {
       status: 'success',
       prep_kit: prepKit,
+      credits_remaining: creditsRemaining,
       interview: this.formatInterview(
         updated ?? existing,
         candidateContext.name,

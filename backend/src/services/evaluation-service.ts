@@ -13,7 +13,7 @@ import type {
   CandidateNoteRequest,
   CandidateStatusRequest,
 } from '../schemas/evaluate.js';
-import type { PaymentService } from './payment-service.js';
+import { PaymentValidationError, type PaymentService } from './payment-service.js';
 import { asJsonObject } from './session-service.js';
 import { createLogger } from '../telemetry/logger.js';
 import { EVALUATION_QUOTA_MESSAGE, HttpError, InsufficientCreditsError } from '../types/errors.js';
@@ -187,17 +187,28 @@ export class EvaluationService {
       throw new HttpError(500, `Database error saving evaluation: ${errorMessage(error)}`);
     }
 
-    // Deduct 1 analysis credit; a ledger failure never undoes the evaluation.
+    // Deduct 1 analysis credit; propagate insufficient quota, otherwise surface actual balance.
+    let creditsRemaining: number;
     try {
-      await payment.consumeCredits(userId, 1, `Candidate rubric evaluation: ${req.candidate_id}`);
+      const consumption = await payment.consumeCredits(
+        userId,
+        1,
+        `Candidate rubric evaluation: ${req.candidate_id}`,
+      );
+      creditsRemaining = consumption.credits_remaining;
     } catch (error) {
+      if (error instanceof PaymentValidationError) {
+        throw new InsufficientCreditsError(EVALUATION_QUOTA_MESSAGE);
+      }
       logger.warn(`Failed to deduct credit during candidate evaluation: ${errorMessage(error)}`);
+      creditsRemaining = await payment.getUserCredits(userId);
     }
 
     return {
       status: 'success',
       message: `Evaluation for candidate '${req.candidate_id}' saved successfully.`,
       evaluation: evaluationPayload,
+      credits_remaining: creditsRemaining,
     };
   }
 

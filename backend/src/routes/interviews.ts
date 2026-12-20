@@ -19,6 +19,7 @@ import {
 } from '../schemas/interviews.js';
 import type { EmailService } from '../services/email-service.js';
 import type { EvaluationService } from '../services/evaluation-service.js';
+import type { PaymentService } from '../services/payment-service.js';
 import { createInterviewService, type InterviewService } from '../services/interview-service.js';
 
 export interface InterviewsRouterOptions {
@@ -27,6 +28,7 @@ export interface InterviewsRouterOptions {
   readonly interviewService?: InterviewService;
   readonly emailService?: EmailService;
   readonly evaluationService?: EvaluationService;
+  readonly paymentService?: Pick<PaymentService, 'getUserCredits' | 'consumeCredits'>;
   readonly auth?: RequestHandler;
 }
 
@@ -45,6 +47,9 @@ export function createInterviewsRouter(options: InterviewsRouterOptions = {}): R
       ...(options.evaluationService === undefined
         ? {}
         : { evaluationService: options.evaluationService }),
+      ...(options.paymentService === undefined
+        ? {}
+        : { paymentService: options.paymentService }),
     });
   const auth =
     options.auth ?? (options.config ? requireAuth({ config: options.config }) : requireAuth());
@@ -64,11 +69,11 @@ export function createInterviewsRouter(options: InterviewsRouterOptions = {}): R
   });
 
   router.post('/prep-kit', auth, validateBody(generatePrepKitSchema), async (req, res) => {
-    const prepKit = await service.generateStandalonePrepKit(
+    const result = await service.generateStandalonePrepKit(
       req.body as GeneratePrepKitRequest,
       getCurrentUserId(),
     );
-    res.json({ status: 'success', prep_kit: prepKit });
+    res.json({ status: 'success', ...result });
   });
 
   router.patch('/:interview_id', auth, validateBody(updateInterviewSchema), async (req, res) => {

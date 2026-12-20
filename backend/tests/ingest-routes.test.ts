@@ -6,9 +6,11 @@ import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { loadConfig, type AppConfig } from '../src/config/index.js';
 import { FallbackDatabase } from '../src/db/fallback.js';
+import { createSqlitePaymentStore } from '../src/db/payment-store.js';
 import { createSqliteWorkspaceStore, type WorkspaceStore } from '../src/db/workspace-store.js';
 import type { JobDescription } from '../src/schemas/jd.js';
 import { IngestionService } from '../src/services/ingestion-service.js';
+import { createPaymentService } from '../src/services/payment-service.js';
 import { parseStructuredResume } from '../src/services/resume-parser.js';
 import type { parseDocument } from '../src/services/document-parser.js';
 
@@ -96,7 +98,11 @@ async function withApp<T>(
       parseJdImpl: options.parseJdImpl ?? (async (rawText) => jd({ raw_text: rawText })),
       now: () => NOW,
     });
-    const app = createApp({ config, ingestionService: service });
+    const paymentService = createPaymentService({
+      config,
+      store: createSqlitePaymentStore(db),
+    });
+    const app = createApp({ config, ingestionService: service, paymentService });
     return await fn({ app, db, store, service, config });
   } finally {
     db.close();
