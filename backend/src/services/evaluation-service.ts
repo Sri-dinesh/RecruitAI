@@ -8,7 +8,9 @@ import {
 } from '../db/workspace-query-store.js';
 import type {
   ATSExportRequest,
+  BulkCandidateStatusRequest,
   CandidateEvaluationRequest,
+  CandidateNoteRequest,
   CandidateStatusRequest,
 } from '../schemas/evaluate.js';
 import type { PaymentService } from './payment-service.js';
@@ -399,32 +401,66 @@ export class EvaluationService {
 
     try {
       const candidate = await store.getCandidate(normUserId, normCandidateId);
+      const existingMeta = candidate ? asJsonObject(candidate['metadata']) : {};
+      const previousStatus =
+        typeof existingMeta['status'] === 'string' ? existingMeta['status'] : 'new';
+
+      const history = Array.isArray(existingMeta['stage_history'])
+        ? [...existingMeta['stage_history']]
+        : [];
+      history.push({
+        from: previousStatus,
+        to: req.status,
+        actor: req.actor ?? 'human_recruiter',
+        ...(req.reason ? { reason: req.reason } : {}),
+        at: nowIso,
+      });
+      const boundedHistory = history.slice(-50);
+
+      const notes = Array.isArray(existingMeta['recruiter_notes'])
+        ? [...existingMeta['recruiter_notes']]
+        : [];
+      if (req.note) {
+        notes.push({
+          id: randomUUID(),
+          content: req.note,
+          author: req.actor ?? 'human_recruiter',
+          created_at: nowIso,
+        });
+      }
+      const boundedNotes = notes.slice(-100);
+
+      const metadata: DbRow = {
+        ...existingMeta,
+        status: req.status,
+        status_updated_at: nowIso,
+        stage_history: boundedHistory,
+        ...(boundedNotes.length > 0 ? { recruiter_notes: boundedNotes } : {}),
+      };
+      if (req.status === 'rejected' && req.reason) {
+        metadata['rejection_reason'] = req.reason;
+      } else if (req.status !== 'rejected') {
+        delete metadata['rejection_reason'];
+      }
+      if (req.session_id) {
+        metadata['session_id'] = req.session_id;
+        const sessionIds = new Set<unknown>(
+          Array.isArray(metadata['session_ids']) ? metadata['session_ids'] : [],
+        );
+        sessionIds.add(req.session_id);
+        metadata['session_ids'] = [...sessionIds];
+      }
+
       if (candidate) {
-        const metadata = asJsonObject(candidate['metadata']);
-        metadata['status'] = req.status;
-        metadata['status_updated_at'] = nowIso;
-        if (req.session_id) {
-          metadata['session_id'] = req.session_id;
-          const sessionIds = new Set<unknown>(
-            Array.isArray(metadata['session_ids']) ? metadata['session_ids'] : [],
-          );
-          sessionIds.add(req.session_id);
-          metadata['session_ids'] = [...sessionIds];
-        }
         await store.updateCandidateMetadata(normUserId, normCandidateId, metadata);
       } else {
-        const stubMetadata: DbRow = { status: req.status, status_updated_at: nowIso };
-        if (req.session_id) {
-          stubMetadata['session_id'] = req.session_id;
-          stubMetadata['session_ids'] = [req.session_id];
-        }
         await store.insertCandidate({
           id: normCandidateId,
           userId: normUserId,
           fullName: `Candidate ${candidateId}`,
           email: `${candidateId}@recruitai.local`,
           rawResumeText: '',
-          metadata: stubMetadata,
+          metadata,
         });
       }
 
@@ -437,9 +473,96 @@ export class EvaluationService {
         new_status: req.status,
       };
     } catch (error) {
+      if (error instanceof HttpError) {
+        throw error;
+      }
       logger.error(`[routes_evaluate] Error updating candidate status: ${errorMessage(error)}`);
       throw new HttpError(500, `Database error updating status: ${errorMessage(error)}`);
     }
+  }
+
+  async bulkUpdateStatus(req: BulkCandidateStatusRequest, userId: string): Promise<DbRow> {
+    if (
+      req.actor === 'automated_agent' &&
+      ['rejected', 'disqualified'].includes(req.status.toLowerCase())
+    ) {
+      throw new HttpError(
+        403,
+        'GDPR Art. 22 Violation: Adverse automated hiring decisions prohibited. ' +
+          'Candidate rejection requires explicit authenticated human recruiter action.',
+      );
+    }
+
+    const uniqueIds = [...new Set(req.candidate_ids)];
+    const updated: string[] = [];
+    const failed: Array<{ candidate_id: string; error: string }> = [];
+
+    for (const candidateId of uniqueIds) {
+      try {
+        await this.updateStatus(
+          candidateId,
+          {
+            status: req.status,
+            session_id: req.session_id ?? null,
+            actor: req.actor ?? 'human_recruiter',
+            ...(req.reason ? { reason: req.reason } : {}),
+          },
+          userId,
+        );
+        updated.push(candidateId);
+      } catch (error) {
+        failed.push({ candidate_id: candidateId, error: errorMessage(error) });
+      }
+    }
+
+    return {
+      status: 'success',
+      new_status: req.status,
+      updated_count: updated.length,
+      updated_ids: updated,
+      failed,
+    };
+  }
+
+  async addNote(candidateId: string, req: CandidateNoteRequest, userId: string): Promise<DbRow> {
+    const nowIso = this.now().toISOString();
+    const store = this.getStore();
+    const normCandidateId = toUuidStr(candidateId);
+    const normUserId = toUuidStr(userId);
+
+    const candidate = await store.getCandidate(normUserId, normCandidateId);
+    if (!candidate) {
+      throw new HttpError(404, 'Candidate not found.');
+    }
+
+    const metadata = asJsonObject(candidate['metadata']);
+    const existingNotes = Array.isArray(metadata['recruiter_notes'])
+      ? [...metadata['recruiter_notes']]
+      : [];
+    const note = {
+      id: randomUUID(),
+      content: req.content,
+      author: req.author ?? 'Recruiter',
+      created_at: nowIso,
+    };
+    const recruiterNotes = [...existingNotes, note].slice(-100);
+    metadata['recruiter_notes'] = recruiterNotes;
+
+    await store.updateCandidateMetadata(normUserId, normCandidateId, metadata);
+
+    const application = await store.getApplicationForCandidate(normUserId, normCandidateId);
+    if (application && typeof application['id'] === 'string') {
+      const reasoning = asJsonObject(application['match_reasoning']);
+      reasoning['recruiter_notes'] = recruiterNotes;
+      await store.updateApplication(normUserId, application['id'], { match_reasoning: reasoning });
+    }
+
+    return {
+      status: 'success',
+      candidate_id: candidateId,
+      note,
+      recruiter_notes: recruiterNotes,
+    };
   }
 }
 

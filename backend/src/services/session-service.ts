@@ -374,6 +374,20 @@ export class SessionService {
           certifications: metadata['certifications'] ?? [],
           languages: metadata['languages'] ?? [],
           links: metadata['links'] ?? [],
+          recruiter_notes: Array.isArray(metadata['recruiter_notes'])
+            ? metadata['recruiter_notes']
+            : [],
+          stage_history: Array.isArray(metadata['stage_history'])
+            ? metadata['stage_history']
+            : [],
+          rejection_reason:
+            typeof metadata['rejection_reason'] === 'string'
+              ? metadata['rejection_reason']
+              : null,
+          status_updated_at:
+            typeof metadata['status_updated_at'] === 'string'
+              ? metadata['status_updated_at']
+              : null,
         });
       }
 
@@ -445,8 +459,26 @@ export class SessionService {
           'Candidate';
 
         scheduledInterviews.push({
+          id: interview['id'] ?? null,
+          candidate_id: typeof candidateId === 'string' ? candidateId : null,
           candidate_name: candidateName,
           slot: String(interview['scheduled_at'] ?? 'None'),
+          scheduled_at: interview['scheduled_at'] ?? null,
+          duration_minutes: interview['duration_minutes'] ?? 30,
+          status: interview['status'] ?? 'scheduled',
+          round_title:
+            typeof feedbackRecord['round_title'] === 'string'
+              ? feedbackRecord['round_title']
+              : null,
+          notes: typeof feedbackRecord['notes'] === 'string' ? feedbackRecord['notes'] : '',
+          prep_kit:
+            typeof feedbackRecord['prep_kit'] === 'object' && feedbackRecord['prep_kit'] !== null
+              ? feedbackRecord['prep_kit']
+              : null,
+          invite_sent_at:
+            typeof feedbackRecord['invite_sent_at'] === 'string'
+              ? feedbackRecord['invite_sent_at']
+              : null,
           feedback: JSON.stringify(feedbackRecord),
           mode: interview['mode'] ?? 'video',
           meeting_link: interview['meeting_link'] ?? null,

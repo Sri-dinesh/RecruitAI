@@ -19,7 +19,29 @@ import {
   enqueueOfflineMutation,
 } from '@/lib/sessionStorage';
 
-export type CandidateStatus = 'shortlisted' | 'rejected' | 'offered';
+export type CandidateStatus =
+  | 'new'
+  | 'shortlisted'
+  | 'interview_scheduled'
+  | 'interviewed'
+  | 'offered'
+  | 'rejected'
+  | 'withdrawn';
+
+export interface RecruiterNote {
+  id: string;
+  content: string;
+  author: string;
+  created_at: string;
+}
+
+export interface StageHistoryEntry {
+  from: string;
+  to: string;
+  actor: string;
+  reason?: string;
+  at: string;
+}
 
 export interface Candidate {
   candidate_id: string;
@@ -44,7 +66,11 @@ export interface Candidate {
   consent_at?: string | null;
   consent_version?: string | null;
   source?: string | null;
-  status?: CandidateStatus | 'new';
+  status?: CandidateStatus;
+  recruiter_notes?: RecruiterNote[];
+  stage_history?: StageHistoryEntry[];
+  rejection_reason?: string | null;
+  status_updated_at?: string | null;
 }
 
 export interface JobDescription {
@@ -67,9 +93,44 @@ export interface JobDescription {
   summary?: string;
 }
 
+export interface InterviewPrepQuestion {
+  category: 'technical' | 'gap_probe' | 'behavioral' | 'red_flag';
+  question: string;
+  rationale: string;
+  strong_signal: string;
+  weak_signal: string;
+}
+
+export interface InterviewPrepPhase {
+  phase: string;
+  minutes: number;
+  goal: string;
+}
+
+export interface InterviewPrepKit {
+  summary: string;
+  round_title: string;
+  duration_minutes: number;
+  focus_areas: string[];
+  time_allocation: InterviewPrepPhase[];
+  questions: InterviewPrepQuestion[];
+  generated_with: 'llm' | 'fallback';
+  generated_at: string;
+}
+
 export interface ScheduledInterview {
+  id?: string | null;
+  candidate_id?: string | null;
   candidate_name: string;
+  candidate_email?: string | null;
   slot: string;
+  scheduled_at?: string | null;
+  duration_minutes?: number;
+  status?: 'scheduled' | 'completed' | 'cancelled' | 'no_show';
+  round_title?: string | null;
+  notes?: string;
+  prep_kit?: InterviewPrepKit | null;
+  invite_sent_at?: string | null;
   booked_at?: string;
   mode?: string;
   meeting_link?: string;
@@ -114,7 +175,18 @@ interface RecruitmentContextType {
   renameSession: (sessionId: string, newTitle: string) => Promise<void>;
   uploadJd: (file?: File, text?: string) => Promise<{ success: boolean; jd?: JobDescription; error?: string }>;
   uploadResumes: (files: File[]) => Promise<{ success: boolean; count?: number; error?: string }>;
-  handleSetStatus: (candidateId: string, statusOrName: CandidateStatus | string, maybeStatus?: CandidateStatus) => Promise<void>;
+  handleSetStatus: (
+    candidateId: string,
+    statusOrName: CandidateStatus | string,
+    maybeStatus?: CandidateStatus,
+    options?: { reason?: string; force?: boolean }
+  ) => Promise<void>;
+  handleBulkSetStatus: (
+    candidateIds: string[],
+    status: CandidateStatus,
+    reason?: string
+  ) => Promise<void>;
+  handleAddNote: (candidateId: string, content: string) => Promise<RecruiterNote | null>;
   setIsBlindHiring: (val: boolean) => void;
   saveEvalNotes: (candidateId: string, notes: { tech: number; comm: number; notes: string }) => void;
   refreshData: () => Promise<void>;
@@ -510,49 +582,39 @@ export function RecruitmentProvider({ children }: { children: React.ReactNode })
   const handleSetStatus = useCallback(async (
     candidateId: string,
     statusOrName: CandidateStatus | string,
-    maybeStatus?: CandidateStatus
+    maybeStatus?: CandidateStatus,
+    options?: { reason?: string; force?: boolean }
   ) => {
     const status: CandidateStatus = (maybeStatus ?? statusOrName) as CandidateStatus;
     const previousStatus = candidateStatuses[candidateId];
-    const nextStatus = previousStatus === status ? undefined : status;
+    const nextStatus: CandidateStatus =
+      !options?.force && previousStatus === status ? 'new' : status;
 
     // 1. Optimistic UI update
-    setOptimisticStatuses((prev) => {
-      const updated = { ...prev };
-      if (nextStatus) {
-        updated[candidateId] = nextStatus;
-      } else {
-        delete updated[candidateId];
-      }
-      return updated;
-    });
+    setOptimisticStatuses((prev) => ({
+      ...prev,
+      [candidateId]: nextStatus,
+    }));
 
     // 2. Cache in typed sessionStorage with timestamp for TTL expiration (ARCH-7)
     if (activeSessionId) {
-      const currentMap = { ...candidateStatuses };
-      if (nextStatus) {
-        currentMap[candidateId] = nextStatus;
-      } else {
-        delete currentMap[candidateId];
-      }
+      const currentMap: Record<string, CandidateStatus> = {
+        ...candidateStatuses,
+        [candidateId]: nextStatus,
+      };
       setStoredCandidateStatuses(activeSessionId, currentMap);
     }
 
-    // 3. Persist to backend PostgreSQL API with rollback on failure — unified on /candidates/evaluate for parity with mobile
+    // 3. Persist directly via free PATCH /candidates/:id/status (preserves rubric & credits)
     try {
-      const tech_score = nextStatus === 'offered' ? 5 : nextStatus === 'shortlisted' ? 4 : nextStatus === 'rejected' ? 1 : 1;
-      const comm_score = nextStatus === 'offered' ? 5 : nextStatus === 'shortlisted' ? 3 : nextStatus === 'rejected' ? 1 : 1;
       const payload = {
-        candidate_id: candidateId,
+        status: nextStatus,
         session_id: activeSessionId || undefined,
-        // job_id derived server-side from session if not provided; keep undefined for now (backend fallback handles it)
-        status: nextStatus || 'new',
-        tech_score,
-        comm_score,
-        notes: `Recruiter marked candidate as ${nextStatus || 'new'} via web dashboard.`,
+        actor: 'human_recruiter',
+        ...(options?.reason ? { reason: options.reason } : {}),
       };
-      const res = await fetchWithAuth(`/api/candidates/evaluate`, {
-        method: 'POST',
+      const res = await fetchWithAuth(`/api/candidates/${encodeURIComponent(candidateId)}/status`, {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -561,25 +623,123 @@ export function RecruitmentProvider({ children }: { children: React.ReactNode })
         throw new Error(`Server returned status ${res.status}`);
       }
 
-      // Invalidate active session query in background
       if (activeSessionId) {
         queryClient.invalidateQueries({ queryKey: ['session', activeSessionId] });
       }
     } catch (err) {
       console.error('[RecruitmentContext] Failed to persist candidate status, enqueuing offline mutation:', err);
-      // Keep optimistic UI + enqueue for offline replay (parity with mobile)
       enqueueOfflineMutation({
+        kind: 'status',
         candidateId,
         sessionId: activeSessionId || undefined,
         status: nextStatus,
-        tech_score: nextStatus === 'offered' ? 5 : nextStatus === 'shortlisted' ? 4 : 1,
-        comm_score: nextStatus === 'offered' ? 5 : nextStatus === 'shortlisted' ? 3 : 1,
-        notes: `Replayed offline status mutation via web (${new Date().toISOString()})`,
+        ...(options?.reason ? { reason: options.reason } : {}),
         timestamp: new Date().toISOString(),
       });
-      // Do not rollback optimistic state — flush will replay when back online
     }
   }, [candidateStatuses, activeSessionId, queryClient]);
+
+  const handleBulkSetStatus = useCallback(async (
+    candidateIds: string[],
+    status: CandidateStatus,
+    reason?: string
+  ) => {
+    const uniqueIds = Array.from(new Set(candidateIds)).filter(Boolean);
+    if (uniqueIds.length === 0) return;
+
+    setOptimisticStatuses((prev) => {
+      const updated = { ...prev };
+      uniqueIds.forEach((id) => {
+        updated[id] = status;
+      });
+      return updated;
+    });
+
+    if (activeSessionId) {
+      const currentMap = { ...candidateStatuses };
+      uniqueIds.forEach((id) => {
+        currentMap[id] = status;
+      });
+      setStoredCandidateStatuses(activeSessionId, currentMap);
+    }
+
+    try {
+      const res = await fetchWithAuth('/api/candidates/status/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          candidate_ids: uniqueIds,
+          status,
+          session_id: activeSessionId || undefined,
+          actor: 'human_recruiter',
+          ...(reason ? { reason } : {}),
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`Server returned status ${res.status}`);
+      }
+      if (activeSessionId) {
+        queryClient.invalidateQueries({ queryKey: ['session', activeSessionId] });
+      }
+    } catch (err) {
+      console.error('[RecruitmentContext] Bulk status update failed, queuing offline:', err);
+      uniqueIds.forEach((id) => {
+        enqueueOfflineMutation({
+          kind: 'status',
+          candidateId: id,
+          sessionId: activeSessionId || undefined,
+          status,
+          ...(reason ? { reason } : {}),
+          timestamp: new Date().toISOString(),
+        });
+      });
+    }
+  }, [candidateStatuses, activeSessionId, queryClient]);
+
+  const handleAddNote = useCallback(async (
+    candidateId: string,
+    content: string
+  ): Promise<RecruiterNote | null> => {
+    const trimmed = content.trim();
+    if (!trimmed) return null;
+
+    const res = await fetchWithAuth(`/api/candidates/${encodeURIComponent(candidateId)}/notes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        content: trimmed,
+        session_id: activeSessionId || undefined,
+      }),
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `Failed to save note (HTTP ${res.status})`);
+    }
+
+    const data = await res.json();
+    const note: RecruiterNote | null = data.note || null;
+    const notesList: RecruiterNote[] = Array.isArray(data.recruiter_notes) ? data.recruiter_notes : [];
+
+    if (activeSessionId) {
+      queryClient.setQueryData<Session | undefined>(['session', activeSessionId], (prev) => {
+        if (!prev || !Array.isArray(prev.resumes)) return prev;
+        return {
+          ...prev,
+          resumes: prev.resumes.map((c) =>
+            c.candidate_id === candidateId ? { ...c, recruiter_notes: notesList } : c
+          ),
+        };
+      });
+      queryClient.invalidateQueries({ queryKey: ['session', activeSessionId] });
+    }
+
+    setInspectedCandidate((prev) =>
+      prev && prev.candidate_id === candidateId ? { ...prev, recruiter_notes: notesList } : prev
+    );
+
+    return note;
+  }, [activeSessionId, queryClient]);
 
   // Replay offline status mutations when back online (parity with mobile)
   const flushOfflineMutations = useCallback(async () => {
@@ -588,18 +748,32 @@ export function RecruitmentProvider({ children }: { children: React.ReactNode })
       if (!queue || queue.length === 0) return;
       for (const item of queue) {
         try {
-          const res = await fetchWithAuth('/api/candidates/evaluate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              candidate_id: item.candidateId,
-              session_id: item.sessionId,
-              status: item.status || 'new',
-              tech_score: item.tech_score ?? (item.status === 'offered' ? 5 : item.status === 'shortlisted' ? 4 : 1),
-              comm_score: item.comm_score ?? (item.status === 'offered' ? 5 : item.status === 'shortlisted' ? 3 : 1),
-              notes: item.notes || `Replayed offline mutation (${item.timestamp})`,
-            }),
-          });
+          const isLegacyEvaluate =
+            item.kind === 'evaluate' ||
+            (item.kind === undefined && item.tech_score !== undefined && item.comm_score !== undefined);
+          const res = isLegacyEvaluate
+            ? await fetchWithAuth('/api/candidates/evaluate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  candidate_id: item.candidateId,
+                  session_id: item.sessionId,
+                  status: item.status || 'new',
+                  tech_score: item.tech_score ?? 3,
+                  comm_score: item.comm_score ?? 3,
+                  notes: item.notes || `Replayed offline mutation (${item.timestamp})`,
+                }),
+              })
+            : await fetchWithAuth(`/api/candidates/${encodeURIComponent(item.candidateId)}/status`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  status: item.status || 'new',
+                  session_id: item.sessionId,
+                  actor: 'human_recruiter',
+                  ...(item.reason ? { reason: item.reason } : {}),
+                }),
+              });
           if (!res.ok) return; // still failing, retry later
         } catch {
           return;
@@ -686,6 +860,8 @@ export function RecruitmentProvider({ children }: { children: React.ReactNode })
         uploadJd,
         uploadResumes,
         handleSetStatus,
+        handleBulkSetStatus,
+        handleAddNote,
         setIsBlindHiring,
         saveEvalNotes,
         refreshData,

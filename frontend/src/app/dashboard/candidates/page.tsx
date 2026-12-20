@@ -17,6 +17,7 @@ import {
   SlidersHorizontal,
   LayoutGrid,
   List,
+  Columns3,
   Eye,
   Briefcase,
   MapPin,
@@ -25,16 +26,23 @@ import {
   AlertCircle,
   FileDown,
   ShieldCheck,
-  AlertTriangle
+  AlertTriangle,
+  MessageSquare,
+  CalendarClock,
+  UserCheck,
 } from 'lucide-react';
 import { useRecruitment, Candidate, CandidateStatus } from '@/context/RecruitmentContext';
 import AtsExportModal from '@/components/export/AtsExportModal';
+import PipelineBoard from '@/components/candidates/PipelineBoard';
+import RejectionReasonModal from '@/components/candidates/RejectionReasonModal';
+import { getStageMeta, PIPELINE_STAGE_LIST } from '@/components/candidates/stageMeta';
 
 export default function CandidatesPage() {
   const {
     candidates,
     candidateStatuses,
     handleSetStatus,
+    handleBulkSetStatus,
     setInspectedCandidate,
     maskName,
     maskEmail,
@@ -44,12 +52,21 @@ export default function CandidatesPage() {
   } = useRecruitment();
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedStatusTab, setSelectedStatusTab] = useState<'all' | 'shortlisted' | 'offered' | 'rejected'>('all');
+  const [selectedStatusTab, setSelectedStatusTab] = useState<'all' | CandidateStatus>('all');
   const [minScore, setMinScore] = useState<number>(0);
-  const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
+  const [viewMode, setViewMode] = useState<'pipeline' | 'grid' | 'table'>('pipeline');
   const [isUploading, setIsUploading] = useState(false);
   const [uploadFeedback, setUploadFeedback] = useState<string | null>(null);
   const [showAtsExport, setShowAtsExport] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [pendingReject, setPendingReject] = useState<
+    | { mode: 'single'; candidate: Candidate }
+    | { mode: 'bulk'; candidateIds: string[] }
+    | null
+  >(null);
+
+  const getEffectiveStatus = (cand: Candidate): CandidateStatus =>
+    candidateStatuses[cand.candidate_id] ?? cand.status ?? 'new';
 
   // Filter candidates
   const filteredCandidates = useMemo(() => {
@@ -59,7 +76,7 @@ export default function CandidatesPage() {
       if (score < minScore) return false;
 
       // Status tab filter
-      const status = candidateStatuses[c.candidate_id];
+      const status = candidateStatuses[c.candidate_id] ?? c.status ?? 'new';
       if (selectedStatusTab !== 'all') {
         if (status !== selectedStatusTab) return false;
       }
@@ -79,21 +96,84 @@ export default function CandidatesPage() {
 
   // Tab counts
   const counts = useMemo(() => {
-    let shortlisted = 0;
-    let offered = 0;
-    let rejected = 0;
-    Object.values(candidateStatuses).forEach((status) => {
-      if (status === 'shortlisted') shortlisted++;
-      if (status === 'offered') offered++;
-      if (status === 'rejected') rejected++;
+    const map: Record<CandidateStatus, number> = {
+      new: 0,
+      shortlisted: 0,
+      interview_scheduled: 0,
+      interviewed: 0,
+      offered: 0,
+      rejected: 0,
+      withdrawn: 0,
+    };
+    candidates.forEach((c) => {
+      const status = candidateStatuses[c.candidate_id] ?? c.status ?? 'new';
+      if (status in map) {
+        map[status as CandidateStatus] += 1;
+      } else {
+        map.new += 1;
+      }
     });
     return {
       all: candidates.length,
-      shortlisted,
-      offered,
-      rejected
+      ...map,
     };
   }, [candidates, candidateStatuses]);
+
+  const toggleSelectCandidate = (candidateId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(candidateId)) next.delete(candidateId);
+      else next.add(candidateId);
+      return next;
+    });
+  };
+
+  const toggleSelectAllFiltered = () => {
+    const allFilteredSelected =
+      filteredCandidates.length > 0 &&
+      filteredCandidates.every((c) => selectedIds.has(c.candidate_id));
+    if (allFilteredSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredCandidates.map((c) => c.candidate_id)));
+    }
+  };
+
+  const handleStageTransition = (cand: Candidate, targetStage: CandidateStatus) => {
+    if (targetStage === 'rejected') {
+      setPendingReject({ mode: 'single', candidate: cand });
+      return;
+    }
+    const displayName = maskName(cand.name, cand.candidate_id);
+    void handleSetStatus(cand.candidate_id, displayName, targetStage, { force: true });
+  };
+
+  const handleBulkStageAction = (targetStage: CandidateStatus) => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    if (targetStage === 'rejected') {
+      setPendingReject({ mode: 'bulk', candidateIds: ids });
+      return;
+    }
+    void handleBulkSetStatus(ids, targetStage);
+    setSelectedIds(new Set());
+  };
+
+  const confirmPendingReject = (reason?: string) => {
+    if (!pendingReject) return;
+    if (pendingReject.mode === 'single') {
+      const cand = pendingReject.candidate;
+      const displayName = maskName(cand.name, cand.candidate_id);
+      void handleSetStatus(cand.candidate_id, displayName, 'rejected', {
+        force: true,
+        ...(reason ? { reason } : {}),
+      });
+    } else {
+      void handleBulkSetStatus(pendingReject.candidateIds, 'rejected', reason);
+      setSelectedIds(new Set());
+    }
+    setPendingReject(null);
+  };
 
   const handleFileUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -165,19 +245,21 @@ export default function CandidatesPage() {
       <div className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           {/* Status Tabs */}
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100/80 rounded-2xl overflow-x-auto no-scrollbar shrink-0">
+          <div className="flex items-center gap-1 p-1 bg-slate-100/80 rounded-2xl overflow-x-auto no-scrollbar">
             {[
-              { id: 'all', label: 'All Candidates', count: counts.all },
-              { id: 'shortlisted', label: 'Shortlisted', count: counts.shortlisted, color: 'text-emerald-700' },
-              { id: 'offered', label: 'Offered', count: counts.offered, color: 'text-indigo-700' },
-              { id: 'rejected', label: 'Rejected', count: counts.rejected, color: 'text-rose-700' },
+              { id: 'all' as const, label: 'All', count: counts.all },
+              ...PIPELINE_STAGE_LIST.filter((s) => s.id !== 'withdrawn').map((stage) => ({
+                id: stage.id,
+                label: stage.shortLabel,
+                count: counts[stage.id],
+              })),
             ].map((tab) => {
               const active = selectedStatusTab === tab.id;
               return (
                 <button
                   key={tab.id}
-                  onClick={() => setSelectedStatusTab(tab.id as any)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${
+                  onClick={() => setSelectedStatusTab(tab.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shrink-0 cursor-pointer ${
                     active 
                       ? 'bg-white text-slate-900 shadow-sm' 
                       : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
@@ -208,15 +290,22 @@ export default function CandidatesPage() {
             {/* View Mode Toggle */}
             <div className="flex items-center bg-slate-100 p-1 rounded-xl shrink-0">
               <button
+                onClick={() => setViewMode('pipeline')}
+                className={`p-1.5 rounded-lg transition cursor-pointer ${viewMode === 'pipeline' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                title="Pipeline Board"
+              >
+                <Columns3 className="w-4 h-4" />
+              </button>
+              <button
                 onClick={() => setViewMode('grid')}
-                className={`p-1.5 rounded-lg transition ${viewMode === 'grid' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                className={`p-1.5 rounded-lg transition cursor-pointer ${viewMode === 'grid' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
                 title="Grid View"
               >
                 <LayoutGrid className="w-4 h-4" />
               </button>
               <button
                 onClick={() => setViewMode('table')}
-                className={`p-1.5 rounded-lg transition ${viewMode === 'table' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                className={`p-1.5 rounded-lg transition cursor-pointer ${viewMode === 'table' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
                 title="Table View"
               >
                 <List className="w-4 h-4" />
@@ -260,7 +349,72 @@ export default function CandidatesPage() {
         </div>
       </div>
 
-      {/* Candidate List / Grid Display */}
+      {/* Bulk Stage Action Bar */}
+      {selectedIds.size > 0 && (
+        <div className="sticky top-3 z-20 bg-slate-900 text-white rounded-2xl px-4 py-3 shadow-lg flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-extrabold bg-indigo-500/30 border border-indigo-400/40 px-2.5 py-1 rounded-lg">
+              {selectedIds.size} selected
+            </span>
+            <button
+              type="button"
+              onClick={toggleSelectAllFiltered}
+              className="text-xs font-semibold text-slate-300 hover:text-white underline cursor-pointer"
+            >
+              {filteredCandidates.every((c) => selectedIds.has(c.candidate_id))
+                ? 'Unselect all'
+                : `Select all (${filteredCandidates.length})`}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleBulkStageAction('shortlisted')}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" /> Shortlist
+            </button>
+            <button
+              type="button"
+              onClick={() => handleBulkStageAction('interview_scheduled')}
+              className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <CalendarClock className="w-3.5 h-3.5" /> Schedule
+            </button>
+            <button
+              type="button"
+              onClick={() => handleBulkStageAction('interviewed')}
+              className="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <UserCheck className="w-3.5 h-3.5" /> Interviewed
+            </button>
+            <button
+              type="button"
+              onClick={() => handleBulkStageAction('offered')}
+              className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Award className="w-3.5 h-3.5" /> Offer
+            </button>
+            <button
+              type="button"
+              onClick={() => handleBulkStageAction('rejected')}
+              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <XCircle className="w-3.5 h-3.5" /> Reject
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Candidate List / Grid / Pipeline Display */}
       {filteredCandidates.length === 0 ? (
         <div className="p-12 text-center bg-white rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
           <Users className="w-12 h-12 text-slate-300 mx-auto" />
@@ -281,41 +435,70 @@ export default function CandidatesPage() {
             </button>
           )}
         </div>
+      ) : viewMode === 'pipeline' ? (
+        <PipelineBoard
+          candidates={filteredCandidates}
+          candidateStatuses={candidateStatuses}
+          selectedIds={selectedIds}
+          onToggleSelect={toggleSelectCandidate}
+          onInspect={setInspectedCandidate}
+          onMoveStage={handleStageTransition}
+          maskName={maskName}
+        />
       ) : viewMode === 'grid' ? (
         /* Grid Cards View */
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {filteredCandidates.map((cand) => {
             const displayName = maskName(cand.name, cand.candidate_id);
-            const status = candidateStatuses[cand.candidate_id];
+            const status = getEffectiveStatus(cand);
+            const stageMeta = getStageMeta(status);
             const score = Math.round(cand.match_score || 0);
+            const isSelected = selectedIds.has(cand.candidate_id);
+            const notesCount = cand.recruiter_notes?.length ?? 0;
 
             return (
               <div
                 key={cand.candidate_id}
-                className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-sm hover:border-indigo-300 hover:shadow-md transition flex flex-col justify-between group"
+                className={`bg-white rounded-3xl border p-5 shadow-sm hover:border-indigo-300 hover:shadow-md transition flex flex-col justify-between group ${
+                  isSelected ? 'border-indigo-500 ring-1 ring-indigo-200' : 'border-slate-200/80'
+                }`}
               >
                 <div>
                   {/* Top Card Bar */}
                   <div className="flex items-start justify-between gap-3">
-                    <div 
-                      onClick={() => setInspectedCandidate(cand)}
-                      className="flex items-center gap-3 cursor-pointer min-w-0"
-                    >
-                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-indigo-600 to-indigo-700 text-white font-black text-sm flex items-center justify-center shadow-sm shrink-0">
-                        {displayName.slice(0, 2).toUpperCase()}
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="font-extrabold text-sm text-slate-900 truncate group-hover:text-indigo-600 transition">
-                          {displayName}
-                        </h3>
-                        <p className="text-xs text-slate-400 truncate">
-                          {cand.headline || 'Candidate Profile'}
-                        </p>
-                        {(cand as any).consent_version && (
-                          <span className="inline-flex items-center gap-1 mt-1 bg-blue-50 border border-blue-200/80 text-blue-700 text-[9px] font-bold px-1.5 py-0.5 rounded-full">
-                            <ShieldCheck className="w-2.5 h-2.5" /> Consent Verified
-                          </span>
-                        )}
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleSelectCandidate(cand.candidate_id)}
+                        aria-label={`Select ${displayName}`}
+                        className={`mt-1 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-indigo-600 border-indigo-600 text-white'
+                            : 'border-slate-300 bg-white hover:border-indigo-400'
+                        }`}
+                      >
+                        {isSelected && <Check className="w-3 h-3" />}
+                      </button>
+                      <div 
+                        onClick={() => setInspectedCandidate(cand)}
+                        className="flex items-center gap-3 cursor-pointer min-w-0"
+                      >
+                        <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-indigo-600 to-indigo-700 text-white font-black text-sm flex items-center justify-center shadow-sm shrink-0">
+                          {displayName.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="font-extrabold text-sm text-slate-900 truncate group-hover:text-indigo-600 transition">
+                            {displayName}
+                          </h3>
+                          <p className="text-xs text-slate-400 truncate">
+                            {cand.headline || 'Candidate Profile'}
+                          </p>
+                          {(cand as any).consent_version && (
+                            <span className="inline-flex items-center gap-1 mt-1 bg-blue-50 border border-blue-200/80 text-blue-700 text-[9px] font-bold px-1.5 py-0.5 rounded-full">
+                              <ShieldCheck className="w-2.5 h-2.5" /> Consent Verified
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -329,18 +512,17 @@ export default function CandidatesPage() {
                     </div>
                   </div>
 
-                  {/* Status Badge */}
-                  {status && (
-                    <div className="mt-3">
-                      <span className={`text-[10px] uppercase font-black px-2 py-0.5 rounded-full border ${
-                        status === 'shortlisted' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                        status === 'offered' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' :
-                        'bg-rose-50 text-rose-700 border-rose-200'
-                      }`}>
-                        {status}
+                  {/* Status Badge & Notes count */}
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    <span className={`text-[10px] uppercase font-black px-2 py-0.5 rounded-full border ${stageMeta.badgeClass}`}>
+                      {stageMeta.label}
+                    </span>
+                    {notesCount > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                        <MessageSquare className="w-3 h-3" /> {notesCount} note{notesCount === 1 ? '' : 's'}
                       </span>
-                    </div>
-                  )}
+                    )}
+                  </div>
 
                   {/* Quick Meta */}
                   <div className="mt-3.5 grid grid-cols-2 gap-2 text-xs text-slate-500 border-t border-b border-slate-100 py-2.5">
@@ -415,8 +597,8 @@ export default function CandidatesPage() {
                       <Award className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={() => handleSetStatus(cand.candidate_id, displayName, 'rejected')}
-                      className={`p-1.5 rounded-lg border transition ${
+                      onClick={() => handleStageTransition(cand, 'rejected')}
+                      className={`p-1.5 rounded-lg border transition cursor-pointer ${
                         status === 'rejected' 
                           ? 'bg-rose-600 text-white border-rose-600' 
                           : 'bg-white border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-200'
@@ -438,23 +620,57 @@ export default function CandidatesPage() {
             <table className="w-full text-left text-xs text-slate-600">
               <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                 <tr>
-                  <th className="px-6 py-4">Candidate</th>
+                  <th className="pl-5 pr-2 py-4 w-10">
+                    <button
+                      type="button"
+                      onClick={toggleSelectAllFiltered}
+                      aria-label="Select all filtered candidates"
+                      className={`w-4 h-4 rounded border flex items-center justify-center transition cursor-pointer ${
+                        filteredCandidates.length > 0 &&
+                        filteredCandidates.every((c) => selectedIds.has(c.candidate_id))
+                          ? 'bg-indigo-600 border-indigo-600 text-white'
+                          : 'border-slate-300 bg-white hover:border-indigo-400'
+                      }`}
+                    >
+                      {filteredCandidates.length > 0 &&
+                        filteredCandidates.every((c) => selectedIds.has(c.candidate_id)) && (
+                          <Check className="w-3 h-3" />
+                        )}
+                    </button>
+                  </th>
+                  <th className="px-4 py-4">Candidate</th>
                   <th className="px-4 py-4">Fit Score</th>
                   <th className="px-4 py-4">Experience</th>
                   <th className="px-4 py-4">Top Skills</th>
-                  <th className="px-4 py-4">Status</th>
+                  <th className="px-4 py-4">Stage</th>
                   <th className="px-6 py-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredCandidates.map((cand) => {
                   const displayName = maskName(cand.name, cand.candidate_id);
-                  const status = candidateStatuses[cand.candidate_id];
+                  const status = getEffectiveStatus(cand);
+                  const stageMeta = getStageMeta(status);
                   const score = Math.round(cand.match_score || 0);
+                  const isSelected = selectedIds.has(cand.candidate_id);
 
                   return (
-                    <tr key={cand.candidate_id} className="hover:bg-slate-50/70 transition">
-                      <td className="px-6 py-4">
+                    <tr key={cand.candidate_id} className={`transition ${isSelected ? 'bg-indigo-50/40' : 'hover:bg-slate-50/70'}`}>
+                      <td className="pl-5 pr-2 py-4">
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectCandidate(cand.candidate_id)}
+                          aria-label={`Select ${displayName}`}
+                          className={`w-4 h-4 rounded border flex items-center justify-center transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-indigo-600 border-indigo-600 text-white'
+                              : 'border-slate-300 bg-white hover:border-indigo-400'
+                          }`}
+                        >
+                          {isSelected && <Check className="w-3 h-3" />}
+                        </button>
+                      </td>
+                      <td className="px-4 py-4">
                         <div 
                           onClick={() => setInspectedCandidate(cand)}
                           className="flex items-center gap-3 cursor-pointer"
@@ -506,37 +722,40 @@ export default function CandidatesPage() {
                       </td>
 
                       <td className="px-4 py-4">
-                        {status ? (
-                          <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full ${
-                            status === 'shortlisted' ? 'bg-emerald-50 text-emerald-700' :
-                            status === 'offered' ? 'bg-indigo-50 text-indigo-700' :
-                            'bg-rose-50 text-rose-700'
-                          }`}>
-                            {status}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400 text-[11px] italic">Under Review</span>
-                        )}
+                        <select
+                          aria-label={`Stage for ${displayName}`}
+                          value={status}
+                          onChange={(e) =>
+                            handleStageTransition(cand, e.target.value as CandidateStatus)
+                          }
+                          className={`text-[11px] font-bold px-2.5 py-1 rounded-full border cursor-pointer focus:outline-none ${stageMeta.badgeClass}`}
+                        >
+                          {PIPELINE_STAGE_LIST.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
                       </td>
 
                       <td className="px-6 py-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             onClick={() => setInspectedCandidate(cand)}
-                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
+                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
                           >
                             Inspect
                           </button>
                           <button
                             onClick={() => handleSetStatus(cand.candidate_id, displayName, 'shortlisted')}
-                            className={`p-1 rounded-lg transition ${status === 'shortlisted' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-emerald-600'}`}
+                            className={`p-1 rounded-lg transition cursor-pointer ${status === 'shortlisted' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-emerald-600'}`}
                             title="Shortlist"
                           >
                             <CheckCircle2 className="w-4 h-4" />
                           </button>
                           <button
-                            onClick={() => handleSetStatus(cand.candidate_id, displayName, 'rejected')}
-                            className={`p-1 rounded-lg transition ${status === 'rejected' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-rose-600'}`}
+                            onClick={() => handleStageTransition(cand, 'rejected')}
+                            className={`p-1 rounded-lg transition cursor-pointer ${status === 'rejected' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-rose-600'}`}
                             title="Reject"
                           >
                             <XCircle className="w-4 h-4" />
@@ -552,6 +771,16 @@ export default function CandidatesPage() {
         </div>
        )}
       <AtsExportModal isOpen={showAtsExport} onClose={() => setShowAtsExport(false)} />
+      <RejectionReasonModal
+        isOpen={pendingReject !== null}
+        targetLabel={
+          pendingReject?.mode === 'single'
+            ? maskName(pendingReject.candidate.name, pendingReject.candidate.candidate_id)
+            : `${pendingReject?.candidateIds.length ?? 0} selected candidate(s)`
+        }
+        onCancel={() => setPendingReject(null)}
+        onConfirm={confirmPendingReject}
+      />
     </div>
   );
 }

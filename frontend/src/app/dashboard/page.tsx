@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import MarkdownText from '@/components/MarkdownText';
 import { useRecruitment, Candidate, CandidateStatus } from '@/context/RecruitmentContext';
+import { getStageMeta } from '@/components/candidates/stageMeta';
 import { useCopilotChat } from '@/hooks/useCopilotChat';
 import { ChatMessage } from '@/types/chat';
 
@@ -326,13 +327,9 @@ export default function DashboardOverviewPage() {
                             <span className="font-bold text-sm text-slate-900 truncate hover:text-indigo-600 transition">
                               {displayName}
                             </span>
-                            {status && (
-                              <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-md ${
-                                status === 'shortlisted' ? 'bg-emerald-50 text-emerald-700' :
-                                status === 'offered' ? 'bg-indigo-50 text-indigo-700' :
-                                'bg-rose-50 text-rose-700'
-                              }`}>
-                                {status}
+                            {status && status !== 'new' && (
+                              <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-md border ${getStageMeta(status).badgeClass}`}>
+                                {getStageMeta(status).shortLabel}
                               </span>
                             )}
                           </div>

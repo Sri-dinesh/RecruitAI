@@ -7,10 +7,14 @@ import { requireAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import {
   atsExportRequestSchema,
+  bulkCandidateStatusRequestSchema,
   candidateEvaluationRequestSchema,
+  candidateNoteRequestSchema,
   candidateStatusRequestSchema,
   type ATSExportRequest,
+  type BulkCandidateStatusRequest,
   type CandidateEvaluationRequest,
+  type CandidateNoteRequest,
   type CandidateStatusRequest,
 } from '../schemas/evaluate.js';
 import type { PaymentService } from '../services/payment-service.js';
@@ -80,6 +84,32 @@ export function createEvaluateRouter(options: EvaluateRouterOptions = {}): Route
     );
     res.json(result);
   };
+
+  router.post(
+    '/candidates/status/bulk',
+    auth,
+    validateBody(bulkCandidateStatusRequestSchema),
+    async (req, res) => {
+      res.json(
+        await service.bulkUpdateStatus(req.body as BulkCandidateStatusRequest, getCurrentUserId()),
+      );
+    },
+  );
+
+  router.post(
+    '/candidates/:candidate_id/notes',
+    auth,
+    validateBody(candidateNoteRequestSchema),
+    async (req, res) => {
+      res.json(
+        await service.addNote(
+          param(req.params['candidate_id']),
+          req.body as CandidateNoteRequest,
+          getCurrentUserId(),
+        ),
+      );
+    },
+  );
 
   router.post(
     '/candidates/:candidate_id/status',

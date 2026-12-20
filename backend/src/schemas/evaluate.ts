@@ -24,15 +24,51 @@ export const atsExportRequestSchema = z.object({
   session_id: optionalString(),
 });
 
+export const CANDIDATE_PIPELINE_STAGES = [
+  'new',
+  'shortlisted',
+  'interview_scheduled',
+  'interviewed',
+  'offered',
+  'rejected',
+  'withdrawn',
+] as const;
+
+export type CandidatePipelineStage = (typeof CANDIDATE_PIPELINE_STAGES)[number];
+
+const pipelineStageSchema = z
+  .string()
+  .trim()
+  .transform((value) => value.toLowerCase())
+  .pipe(z.enum(CANDIDATE_PIPELINE_STAGES));
+
 export const candidateStatusRequestSchema = z.object({
-  status: z.string(),
+  status: pipelineStageSchema,
   session_id: optionalString(),
   actor: optionalString('human_recruiter'),
+  reason: z.string().trim().max(500).optional(),
+  note: z.string().trim().max(2000).optional(),
+});
+
+export const bulkCandidateStatusRequestSchema = z.object({
+  candidate_ids: z.array(z.string().trim().min(1)).min(1).max(100),
+  status: pipelineStageSchema,
+  session_id: optionalString(),
+  actor: optionalString('human_recruiter'),
+  reason: z.string().trim().max(500).optional(),
+});
+
+export const candidateNoteRequestSchema = z.object({
+  content: z.string().trim().min(1).max(2000),
+  session_id: optionalString(),
+  author: z.string().trim().max(120).optional(),
 });
 
 export type CandidateEvaluationRequest = z.infer<typeof candidateEvaluationRequestSchema>;
 export type ATSExportRequest = z.infer<typeof atsExportRequestSchema>;
 export type CandidateStatusRequest = z.infer<typeof candidateStatusRequestSchema>;
+export type BulkCandidateStatusRequest = z.infer<typeof bulkCandidateStatusRequestSchema>;
+export type CandidateNoteRequest = z.infer<typeof candidateNoteRequestSchema>;
 
 /**
  * Ad-hoc response shapes (the Python routes do not declare `response_model`).

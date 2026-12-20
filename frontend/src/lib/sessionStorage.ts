@@ -130,10 +130,12 @@ export function setStoredBlindMode(enabled: boolean): void {
 const OFFLINE_MUTATIONS_KEY = 'recruitai_pending_mutations';
 
 export interface OfflineMutation {
+  kind?: 'status' | 'evaluate';
   candidateId: string;
   sessionId?: string;
   jobId?: string;
   status?: CandidateStatus;
+  reason?: string;
   tech_score?: number;
   comm_score?: number;
   notes?: string;
