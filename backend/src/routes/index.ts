@@ -25,6 +25,7 @@ import { createEmailRouter } from './email.js';
 import { createEvaluateRouter } from './evaluate.js';
 import { createIngestRouter } from './ingest.js';
 import { createInterviewsRouter } from './interviews.js';
+import { createJdInsightsRouter } from './jd-insights.js';
 import { createMetricsRouter } from './metrics.js';
 import { createPaymentsRouter } from './payments.js';
 import {
@@ -212,6 +213,14 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
       ...(options.ingestionService === undefined ? {} : { ingestionService: options.ingestionService }),
       ...(options.paymentService === undefined ? {} : { paymentService: options.paymentService }),
       ...(options.portalService === undefined ? {} : { portalService: options.portalService }),
+    }),
+  );
+  router.use(
+    '/sessions',
+    createJdInsightsRouter({
+      ...(options.config === undefined ? {} : { config: options.config }),
+      auth: authed,
+      ...storeOptions,
     }),
   );
   router.use(

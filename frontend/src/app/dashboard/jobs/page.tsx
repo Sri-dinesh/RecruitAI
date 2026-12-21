@@ -26,6 +26,7 @@ import { useRecruitment } from '@/context/RecruitmentContext';
 import AtsExportModal from '@/components/export/AtsExportModal';
 import RubricCalibrator from '@/components/jobs/RubricCalibrator';
 import PublicPortalPanel from '@/components/jobs/PublicPortalPanel';
+import JdRealityCheckPanel from '@/components/jobs/JdRealityCheckPanel';
 
 export default function JobsPage() {
   const { jd, uploadJd, createSession, sessions, activeSessionId, setActiveSessionId, refreshData } = useRecruitment();
@@ -206,6 +207,13 @@ export default function JobsPage() {
                 activeSessionId={activeSessionId}
                 jd={jd}
                 onApplied={refreshData}
+              />
+
+              {/* JD Reality Check & Bottleneck Criteria Analyzer */}
+              <JdRealityCheckPanel
+                activeSessionId={activeSessionId}
+                jd={jd}
+                onUpdated={refreshData}
               />
 
               {/* Public Job Application Portal */}
