@@ -25,6 +25,7 @@ import {
 import { useRecruitment } from '@/context/RecruitmentContext';
 import AtsExportModal from '@/components/export/AtsExportModal';
 import RubricCalibrator from '@/components/jobs/RubricCalibrator';
+import PublicPortalPanel from '@/components/jobs/PublicPortalPanel';
 
 export default function JobsPage() {
   const { jd, uploadJd, createSession, sessions, activeSessionId, setActiveSessionId, refreshData } = useRecruitment();
@@ -205,6 +206,12 @@ export default function JobsPage() {
                 activeSessionId={activeSessionId}
                 jd={jd}
                 onApplied={refreshData}
+              />
+
+              {/* Public Job Application Portal */}
+              <PublicPortalPanel
+                activeSessionId={activeSessionId}
+                role={jd.role}
               />
             </div>
           ) : (

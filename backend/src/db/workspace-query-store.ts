@@ -198,6 +198,10 @@ export interface WorkspaceQueryStore {
     jobId: string,
     jdStructured: Record<string, unknown>,
   ): Promise<DbRow | undefined>;
+  /** Public-portal primary-key lookup; callers MUST verify enabled state and share token. */
+  getPublicJobById(jobId: string): Promise<DbRow | undefined>;
+  /** Find the latest campaign session linked to a job for a tenant. */
+  findSessionIdForJob(userId: string, jobId: string): Promise<string | undefined>;
 
   // ── Applications ──────────────────────────────────────────────────────────
   listApplications(userId: string, query?: ListQuery): Promise<DbRow[]>;
@@ -778,6 +782,41 @@ export function createDrizzleWorkspaceQueryStore(
         .where(and(eq(jobs.id, jobId), eq(jobs.userId, userId)))
         .returning();
       return rows[0] ? drizzleJobRow(rows[0]) : undefined;
+    },
+
+    async getPublicJobById(jobId) {
+      const rows = await db
+        .select({
+          id: jobs.id,
+          userId: jobs.userId,
+          title: jobs.title,
+          status: jobs.status,
+          jdStructured: jobs.jdStructured,
+        })
+        .from(jobs)
+        .where(eq(jobs.id, jobId))
+        .limit(1);
+      const row = rows[0];
+      if (!row) {
+        return undefined;
+      }
+      return {
+        id: row.id,
+        user_id: row.userId,
+        title: row.title,
+        status: row.status,
+        jd_structured: row.jdStructured ?? null,
+      };
+    },
+
+    async findSessionIdForJob(userId, jobId) {
+      const rows = await db
+        .select({ id: chatSessions.id })
+        .from(chatSessions)
+        .where(and(eq(chatSessions.userId, userId), eq(chatSessions.jobId, jobId)))
+        .orderBy(desc(chatSessions.updatedAt), desc(chatSessions.createdAt))
+        .limit(1);
+      return rows[0]?.id;
     },
 
     async listApplications(userId, query = {}) {
@@ -1433,6 +1472,29 @@ export function createSqliteWorkspaceQueryStore(
         .eq('user_id', userId)
         .execute().data as Record<string, unknown>[];
       return rows[0] ? sqliteRow('jobs', rows[0]) : undefined;
+    },
+
+    async getPublicJobById(jobId) {
+      const rows = db
+        .table('jobs')
+        .select('id, user_id, title, status, jd_structured')
+        .eq('id', jobId)
+        .limit(1)
+        .execute().data as Record<string, unknown>[];
+      return rows[0] ? sqliteRow('jobs', rows[0]) : undefined;
+    },
+
+    async findSessionIdForJob(userId, jobId) {
+      const rows = db
+        .table('chat_sessions')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('job_id', jobId)
+        .order('updated_at', true)
+        .limit(1)
+        .execute().data as Record<string, unknown>[];
+      const id = rows[0]?.['id'];
+      return typeof id === 'string' && id ? id : undefined;
     },
 
     async listApplications(userId, query = {}) {

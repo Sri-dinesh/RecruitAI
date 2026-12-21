@@ -99,6 +99,13 @@ export interface RubricRevision {
   note: string | null;
 }
 
+export interface ScreeningAnswer {
+  question_id: string;
+  prompt: string;
+  type: 'text' | 'yes_no' | 'number';
+  answer: string;
+}
+
 export interface Candidate {
   candidate_id: string;
   name: string;
@@ -131,6 +138,8 @@ export interface Candidate {
   knockout_evaluation?: KnockoutEvaluation | null;
   skill_evidence?: SkillEvidenceSnippet[];
   rubric_version?: number | null;
+  screening_answers?: ScreeningAnswer[];
+  linkedin_url?: string | null;
 }
 
 export interface JobDescription {

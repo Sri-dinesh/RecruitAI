@@ -533,9 +533,34 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
               </div>
             )}
             {(activeCandidate as any).consent_version && (
-              <div className="flex items-center gap-2 px-4 py-2.5 border border-blue-200 rounded-xl bg-blue-50/60 text-xs text-blue-700 font-bold">
-                <CheckCircle2 className="w-4 h-4 text-blue-600" />
-                Consent Verified — v{(activeCandidate as any).consent_version}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border border-blue-200 rounded-xl bg-blue-50/60 text-xs text-blue-700 font-bold">
+                <span className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-blue-600" />
+                  Consent Verified — v{(activeCandidate as any).consent_version}
+                </span>
+                {activeCandidate.source === 'public_portal' && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-blue-200 text-blue-800">
+                    Public Portal
+                  </span>
+                )}
+              </div>
+            )}
+            {activeCandidate.screening_answers && activeCandidate.screening_answers.length > 0 && (
+              <div className="p-4 border border-slate-200 rounded-2xl bg-slate-50/70 space-y-2.5">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-600 block">
+                  Applicant Screening Responses
+                </span>
+                <div className="space-y-2">
+                  {activeCandidate.screening_answers.map((item) => (
+                    <div
+                      key={item.question_id}
+                      className="bg-white border border-slate-200/80 rounded-xl p-2.5 text-xs space-y-0.5"
+                    >
+                      <p className="font-bold text-slate-700">{item.prompt}</p>
+                      <p className="text-slate-600">{item.answer}</p>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>

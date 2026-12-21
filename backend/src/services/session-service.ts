@@ -402,6 +402,12 @@ export class SessionService {
               : typeof metadata['rubric_version'] === 'number'
                 ? metadata['rubric_version']
                 : null,
+          source: typeof metadata['source'] === 'string' ? metadata['source'] : null,
+          screening_answers: Array.isArray(metadata['screening_answers'])
+            ? metadata['screening_answers']
+            : [],
+          linkedin_url:
+            typeof metadata['linkedin_url'] === 'string' ? metadata['linkedin_url'] : null,
         });
       }
 

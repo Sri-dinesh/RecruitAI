@@ -167,7 +167,14 @@ export default function PipelineBoard({
                           </div>
                         </div>
 
-                        {/* Top Skills */}
+                        {/* Top Skills & Portal Source */}
+                        {cand.source === 'public_portal' && (
+                          <div className="mt-2">
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-bold uppercase tracking-wide">
+                              Portal
+                            </span>
+                          </div>
+                        )}
                         {(cand.matched_skills || cand.skills || []).length > 0 && (
                           <div className="mt-2 flex flex-wrap gap-1">
                             {(cand.matched_skills || cand.skills || []).slice(0, 3).map((s, idx) => (
