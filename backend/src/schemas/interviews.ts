@@ -89,3 +89,131 @@ export type UpdateInterviewRequest = z.infer<typeof updateInterviewSchema>;
 export type GeneratePrepKitRequest = z.infer<typeof generatePrepKitSchema>;
 export type SendInterviewInviteRequest = z.infer<typeof sendInterviewInviteSchema>;
 export type ListInterviewsQuery = z.infer<typeof listInterviewsQuerySchema>;
+
+export const MAX_SCORECARDS_PER_INTERVIEW = 25;
+
+export const SCORECARD_DECISIONS = [
+  'strong_hire',
+  'hire',
+  'no_hire',
+  'strong_no_hire',
+] as const;
+export type ScorecardDecision = (typeof SCORECARD_DECISIONS)[number];
+
+export const SCORECARD_COMPETENCIES = [
+  'technical_depth',
+  'problem_solving',
+  'architecture',
+  'communication',
+  'culture_collaboration',
+] as const;
+export type ScorecardCompetency = (typeof SCORECARD_COMPETENCIES)[number];
+
+export const scorecardRatingsSchema = z.object({
+  technical_depth: z.number().int().min(1).max(5),
+  problem_solving: z.number().int().min(1).max(5),
+  architecture: z.number().int().min(1).max(5),
+  communication: z.number().int().min(1).max(5),
+  culture_collaboration: z.number().int().min(1).max(5),
+});
+export type ScorecardRatings = z.infer<typeof scorecardRatingsSchema>;
+
+function cleanTagList(items: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of items) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+export const interviewScorecardInputSchema = z.object({
+  interviewer_name: z.string().trim().min(1, 'Interviewer name is required.').max(80),
+  interviewer_email: z.string().trim().email('Valid interviewer email is required.').max(180),
+  decision: z.enum(SCORECARD_DECISIONS),
+  ratings: scorecardRatingsSchema,
+  strengths: z.array(z.string().max(160)).max(8).default([]).transform(cleanTagList),
+  concerns: z.array(z.string().max(160)).max(8).default([]).transform(cleanTagList),
+  summary: z.string().trim().min(1, 'Please provide a brief justification summary.').max(1500),
+});
+export type InterviewScorecardInput = z.infer<typeof interviewScorecardInputSchema>;
+
+export interface InterviewScorecard {
+  readonly id: string;
+  readonly interviewer_name: string;
+  readonly interviewer_email: string;
+  readonly decision: ScorecardDecision;
+  readonly ratings: ScorecardRatings;
+  readonly strengths: readonly string[];
+  readonly concerns: readonly string[];
+  readonly summary: string;
+  readonly submitted_at: string;
+  readonly updated_at: string;
+}
+
+export interface ScorecardCalibrationSummary {
+  readonly count: number;
+  readonly avg_overall: number;
+  readonly avg_decision_score: number;
+  readonly avg_by_competency: Readonly<Record<ScorecardCompetency, number>>;
+  readonly decision_counts: Readonly<Record<ScorecardDecision, number>>;
+  readonly consensus_label:
+    | 'Pending'
+    | 'Strong Hire'
+    | 'Hire'
+    | 'Split Panel'
+    | 'No Hire'
+    | 'Strong No Hire';
+  readonly disagreement_detected: boolean;
+  readonly disagreement_reasons: readonly string[];
+}
+
+export function parseStoredScorecards(raw: unknown): InterviewScorecard[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const result: InterviewScorecard[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec['id'] === 'string' ? rec['id'] : '';
+    const decision = rec['decision'];
+    const validDecision =
+      decision === 'strong_hire' ||
+      decision === 'hire' ||
+      decision === 'no_hire' ||
+      decision === 'strong_no_hire'
+        ? decision
+        : null;
+    const ratingsParsed = scorecardRatingsSchema.safeParse(rec['ratings']);
+    const submittedAt = typeof rec['submitted_at'] === 'string' ? rec['submitted_at'] : '';
+    if (!id || !validDecision || !ratingsParsed.success || !submittedAt) continue;
+
+    result.push({
+      id,
+      interviewer_name:
+        typeof rec['interviewer_name'] === 'string' && rec['interviewer_name'].trim()
+          ? rec['interviewer_name'].trim()
+          : 'Interviewer',
+      interviewer_email:
+        typeof rec['interviewer_email'] === 'string' ? rec['interviewer_email'].trim() : '',
+      decision: validDecision,
+      ratings: ratingsParsed.data,
+      strengths: Array.isArray(rec['strengths'])
+        ? rec['strengths'].filter((s): s is string => typeof s === 'string')
+        : [],
+      concerns: Array.isArray(rec['concerns'])
+        ? rec['concerns'].filter((s): s is string => typeof s === 'string')
+        : [],
+      summary: typeof rec['summary'] === 'string' ? rec['summary'] : '',
+      submitted_at: submittedAt,
+      updated_at: typeof rec['updated_at'] === 'string' ? rec['updated_at'] : submittedAt,
+    });
+  }
+  return result.slice(0, MAX_SCORECARDS_PER_INTERVIEW);
+}

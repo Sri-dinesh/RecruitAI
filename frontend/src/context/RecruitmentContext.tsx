@@ -106,6 +106,46 @@ export interface ScreeningAnswer {
   answer: string;
 }
 
+export type ScorecardDecision = 'strong_hire' | 'hire' | 'no_hire' | 'strong_no_hire';
+
+export interface ScorecardRatings {
+  technical_depth: number;
+  problem_solving: number;
+  architecture: number;
+  communication: number;
+  culture_collaboration: number;
+}
+
+export interface InterviewScorecard {
+  id: string;
+  interviewer_name: string;
+  interviewer_email: string;
+  decision: ScorecardDecision;
+  ratings: ScorecardRatings;
+  strengths: string[];
+  concerns: string[];
+  summary: string;
+  submitted_at: string;
+  updated_at: string;
+}
+
+export interface ScorecardCalibrationSummary {
+  count: number;
+  avg_overall: number;
+  avg_decision_score: number;
+  avg_by_competency: ScorecardRatings;
+  decision_counts: Record<ScorecardDecision, number>;
+  consensus_label:
+    | 'Pending'
+    | 'Strong Hire'
+    | 'Hire'
+    | 'Split Panel'
+    | 'No Hire'
+    | 'Strong No Hire';
+  disagreement_detected: boolean;
+  disagreement_reasons: string[];
+}
+
 export interface HiringManagerFeedback {
   id: string;
   review_link_id: string;
@@ -153,6 +193,7 @@ export interface Candidate {
   screening_answers?: ScreeningAnswer[];
   linkedin_url?: string | null;
   hm_feedback?: HiringManagerFeedback[];
+  scorecard_calibration?: ScorecardCalibrationSummary | null;
 }
 
 export interface JobDescription {
@@ -218,6 +259,8 @@ export interface ScheduledInterview {
   notes?: string;
   prep_kit?: InterviewPrepKit | null;
   invite_sent_at?: string | null;
+  scorecards?: InterviewScorecard[];
+  calibration?: ScorecardCalibrationSummary | null;
   booked_at?: string;
   mode?: string;
   meeting_link?: string;

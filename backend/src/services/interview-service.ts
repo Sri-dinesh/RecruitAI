@@ -7,14 +7,19 @@ import {
   type WorkspaceQueryStore,
 } from '../db/workspace-query-store.js';
 import type { callLlm } from '../llm/router.js';
-import type {
-  CreateInterviewRequest,
-  GeneratePrepKitRequest,
-  InterviewPrepKit,
-  ListInterviewsQuery,
-  SendInterviewInviteRequest,
-  UpdateInterviewRequest,
+import {
+  MAX_SCORECARDS_PER_INTERVIEW,
+  parseStoredScorecards,
+  type CreateInterviewRequest,
+  type GeneratePrepKitRequest,
+  type InterviewPrepKit,
+  type InterviewScorecard,
+  type InterviewScorecardInput,
+  type ListInterviewsQuery,
+  type SendInterviewInviteRequest,
+  type UpdateInterviewRequest,
 } from '../schemas/interviews.js';
+import { computeScorecardCalibration } from './scorecard-calibration.js';
 import { EVALUATION_QUOTA_MESSAGE, HttpError, InsufficientCreditsError } from '../types/errors.js';
 import { createEmailService, type EmailService } from './email-service.js';
 import { createEvaluationService, type EvaluationService } from './evaluation-service.js';
@@ -164,6 +169,8 @@ export class InterviewService {
         : null;
     const inviteSentAt =
       typeof feedback['invite_sent_at'] === 'string' ? feedback['invite_sent_at'] : null;
+    const scorecards = parseStoredScorecards(feedback['scorecards']);
+    const calibration = computeScorecardCalibration(scorecards);
 
     return {
       id: row['id'],
@@ -181,6 +188,8 @@ export class InterviewService {
       notes,
       prep_kit: prepKit,
       invite_sent_at: inviteSentAt,
+      scorecards,
+      calibration,
       booked_at:
         typeof feedback['booked_at'] === 'string' ? feedback['booked_at'] : row['created_at'] ?? null,
       feedback: JSON.stringify(feedback),
@@ -418,6 +427,110 @@ export class InterviewService {
       typeof cand?.['full_name'] === 'string' ? cand['full_name'] : 'Candidate',
       typeof cand?.['email'] === 'string' ? cand['email'] : null,
     );
+  }
+
+  async getScorecards(interviewId: string, userId: string): Promise<DbRow> {
+    const store = this.getStore();
+    const existing = await store.getInterview(toUuidStr(userId), interviewId);
+    if (!existing) {
+      throw new HttpError(404, 'Interview not found.');
+    }
+    const feedback = parseFeedbackObject(existing['feedback']);
+    const scorecards = parseStoredScorecards(feedback['scorecards']);
+    return {
+      interview_id: interviewId,
+      scorecards,
+      calibration: computeScorecardCalibration(scorecards),
+    };
+  }
+
+  async saveScorecard(
+    interviewId: string,
+    input: InterviewScorecardInput,
+    userId: string,
+  ): Promise<DbRow> {
+    const store = this.getStore();
+    const normUserId = toUuidStr(userId);
+    const existing = await store.getInterview(normUserId, interviewId);
+    if (!existing) {
+      throw new HttpError(404, 'Interview not found.');
+    }
+    const feedback = parseFeedbackObject(existing['feedback']);
+    const current = parseStoredScorecards(feedback['scorecards']);
+    const nowIso = this.now().toISOString();
+    const emailKey = input.interviewer_email.trim().toLowerCase();
+
+    const prevIndex = current.findIndex(
+      (card) => card.interviewer_email.trim().toLowerCase() === emailKey,
+    );
+    const saved: InterviewScorecard =
+      prevIndex >= 0
+        ? {
+            ...current[prevIndex]!,
+            interviewer_name: input.interviewer_name,
+            decision: input.decision,
+            ratings: { ...input.ratings },
+            strengths: [...input.strengths],
+            concerns: [...input.concerns],
+            summary: input.summary,
+            updated_at: nowIso,
+          }
+        : {
+            id: randomUUID(),
+            interviewer_name: input.interviewer_name,
+            interviewer_email: input.interviewer_email.trim(),
+            decision: input.decision,
+            ratings: { ...input.ratings },
+            strengths: [...input.strengths],
+            concerns: [...input.concerns],
+            summary: input.summary,
+            submitted_at: nowIso,
+            updated_at: nowIso,
+          };
+
+    const nextList =
+      prevIndex >= 0
+        ? current.map((item, idx) => (idx === prevIndex ? saved : item))
+        : [saved, ...current].slice(0, MAX_SCORECARDS_PER_INTERVIEW);
+
+    feedback['scorecards'] = nextList;
+    await store.updateInterview(normUserId, interviewId, { feedback });
+
+    return {
+      status: 'saved',
+      interview_id: interviewId,
+      scorecard: saved,
+      scorecards: nextList,
+      calibration: computeScorecardCalibration(nextList),
+    };
+  }
+
+  async deleteScorecard(
+    interviewId: string,
+    scorecardId: string,
+    userId: string,
+  ): Promise<DbRow> {
+    const store = this.getStore();
+    const normUserId = toUuidStr(userId);
+    const existing = await store.getInterview(normUserId, interviewId);
+    if (!existing) {
+      throw new HttpError(404, 'Interview not found.');
+    }
+    const feedback = parseFeedbackObject(existing['feedback']);
+    const current = parseStoredScorecards(feedback['scorecards']);
+    const nextList = current.filter((card) => card.id !== scorecardId);
+    if (nextList.length === current.length) {
+      throw new HttpError(404, 'Scorecard not found.');
+    }
+    feedback['scorecards'] = nextList;
+    await store.updateInterview(normUserId, interviewId, { feedback });
+
+    return {
+      status: 'deleted',
+      interview_id: interviewId,
+      scorecards: nextList,
+      calibration: computeScorecardCalibration(nextList),
+    };
   }
 
   async generateStandalonePrepKit(

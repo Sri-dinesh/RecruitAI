@@ -8,6 +8,8 @@ import {
   type WorkspaceQueryStore,
 } from '../db/workspace-query-store.js';
 import { logWorkspaceReset } from '../telemetry/logging.js';
+import { parseStoredScorecards, type InterviewScorecard } from '../schemas/interviews.js';
+import { computeScorecardCalibration } from './scorecard-calibration.js';
 import { defaultResetThrottle, type ResetThrottle } from './reset-throttle.js';
 import { HttpError } from '../types/errors.js';
 
@@ -448,6 +450,7 @@ export class SessionService {
           candidateNameById.set(candidate['id'], candidate['full_name']);
         }
       }
+      const scorecardsByCandidate = new Map<string, InterviewScorecard[]>();
       const scheduledInterviews: DbRow[] = [];
       for (const interview of interviews) {
         const candidateId = interview['candidate_id'];
@@ -471,6 +474,12 @@ export class SessionService {
           feedback = {};
         }
         const feedbackRecord = feedback as Record<string, unknown>;
+        const roundScorecards = parseStoredScorecards(feedbackRecord['scorecards']);
+        if (typeof candidateId === 'string' && interview['status'] !== 'cancelled' && roundScorecards.length > 0) {
+          const list = scorecardsByCandidate.get(candidateId) ?? [];
+          list.push(...roundScorecards);
+          scorecardsByCandidate.set(candidateId, list);
+        }
 
         const candidateName =
           (typeof candidateId === 'string' ? candidateNameById.get(candidateId) : undefined) ??
@@ -500,11 +509,20 @@ export class SessionService {
             typeof feedbackRecord['invite_sent_at'] === 'string'
               ? feedbackRecord['invite_sent_at']
               : null,
+          scorecards: roundScorecards,
+          calibration: computeScorecardCalibration(roundScorecards),
           feedback: JSON.stringify(feedbackRecord),
           mode: interview['mode'] ?? 'video',
           meeting_link: interview['meeting_link'] ?? null,
           booked_at: feedbackRecord['booked_at'] || String(interview['scheduled_at'] ?? 'None'),
         });
+      }
+
+      // Attach rolled-up interview scorecard calibration to each candidate.
+      for (const item of candidatesList) {
+        const cid = typeof item['candidate_id'] === 'string' ? item['candidate_id'] : '';
+        const allCards = scorecardsByCandidate.get(cid) ?? [];
+        item['scorecard_calibration'] = computeScorecardCalibration(allCards);
       }
 
       return {

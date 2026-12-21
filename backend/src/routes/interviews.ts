@@ -8,11 +8,13 @@ import { getValidatedQuery, validateBody, validateQuery } from '../middleware/va
 import {
   createInterviewSchema,
   generatePrepKitSchema,
+  interviewScorecardInputSchema,
   listInterviewsQuerySchema,
   sendInterviewInviteSchema,
   updateInterviewSchema,
   type CreateInterviewRequest,
   type GeneratePrepKitRequest,
+  type InterviewScorecardInput,
   type ListInterviewsQuery,
   type SendInterviewInviteRequest,
   type UpdateInterviewRequest,
@@ -102,6 +104,35 @@ export function createInterviewsRouter(options: InterviewsRouterOptions = {}): R
       getCurrentUserId(),
     );
     res.json(result);
+  });
+
+  router.get('/:interview_id/scorecards', auth, async (req, res) => {
+    res.json(await service.getScorecards(param(req.params['interview_id']), getCurrentUserId()));
+  });
+
+  router.post(
+    '/:interview_id/scorecards',
+    auth,
+    validateBody(interviewScorecardInputSchema),
+    async (req, res) => {
+      res.json(
+        await service.saveScorecard(
+          param(req.params['interview_id']),
+          req.body as InterviewScorecardInput,
+          getCurrentUserId(),
+        ),
+      );
+    },
+  );
+
+  router.delete('/:interview_id/scorecards/:scorecard_id', auth, async (req, res) => {
+    res.json(
+      await service.deleteScorecard(
+        param(req.params['interview_id']),
+        param(req.params['scorecard_id']),
+        getCurrentUserId(),
+      ),
+    );
   });
 
   router.post(

@@ -545,6 +545,48 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
                 )}
               </div>
             )}
+            {activeCandidate.scorecard_calibration && activeCandidate.scorecard_calibration.count > 0 && (
+              <div
+                className={`p-4 border rounded-2xl space-y-2.5 ${
+                  activeCandidate.scorecard_calibration.disagreement_detected
+                    ? 'border-amber-300 bg-amber-50/70'
+                    : 'border-emerald-200 bg-emerald-50/50'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                    {activeCandidate.scorecard_calibration.disagreement_detected && (
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    )}
+                    Interview Panel: {activeCandidate.scorecard_calibration.consensus_label}
+                  </span>
+                  <span className="text-xs font-mono font-black text-indigo-700 bg-white border border-indigo-200 px-2 py-0.5 rounded-full">
+                    {activeCandidate.scorecard_calibration.avg_overall} / 5 ({activeCandidate.scorecard_calibration.count})
+                  </span>
+                </div>
+                {activeCandidate.scorecard_calibration.disagreement_detected && (
+                  <ul className="text-[11px] text-amber-900 list-disc pl-4 space-y-0.5">
+                    {activeCandidate.scorecard_calibration.disagreement_reasons.map((reason, idx) => (
+                      <li key={idx}>{reason}</li>
+                    ))}
+                  </ul>
+                )}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-center text-[10px]">
+                  {[
+                    { label: 'Tech', v: activeCandidate.scorecard_calibration.avg_by_competency.technical_depth },
+                    { label: 'PS', v: activeCandidate.scorecard_calibration.avg_by_competency.problem_solving },
+                    { label: 'Arch', v: activeCandidate.scorecard_calibration.avg_by_competency.architecture },
+                    { label: 'Comm', v: activeCandidate.scorecard_calibration.avg_by_competency.communication },
+                    { label: 'Culture', v: activeCandidate.scorecard_calibration.avg_by_competency.culture_collaboration },
+                  ].map((item) => (
+                    <div key={item.label} className="bg-white/90 rounded-lg border border-slate-200/80 py-1.5">
+                      <span className="text-slate-500 font-bold block">{item.label}</span>
+                      <span className="font-mono font-black text-slate-900">{item.v}/5</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {activeCandidate.hm_feedback && activeCandidate.hm_feedback.length > 0 && (
               <div className="p-4 border border-indigo-200 rounded-2xl bg-indigo-50/40 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">

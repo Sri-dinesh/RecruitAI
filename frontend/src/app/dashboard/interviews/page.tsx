@@ -15,6 +15,8 @@ import {
   Mail,
   XCircle,
   CalendarPlus,
+  ClipboardCheck,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   useRecruitment,
@@ -23,6 +25,7 @@ import {
 } from '@/context/RecruitmentContext';
 import { fetchWithAuth } from '@/lib/apiClient';
 import PrepKitModal from '@/components/interviews/PrepKitModal';
+import ScorecardModal from '@/components/interviews/ScorecardModal';
 
 function formatDisplaySlot(rawSlot: string): string {
   const parsed = new Date(rawSlot);
@@ -111,6 +114,18 @@ function InterviewsPageContent() {
     candidateLabel: '',
     prepKit: null,
     isLoading: false,
+  });
+
+  const [scorecardModal, setScorecardModal] = useState<{
+    isOpen: boolean;
+    interviewId: string | null;
+    candidateName: string;
+    roundTitle: string;
+  }>({
+    isOpen: false,
+    interviewId: null,
+    candidateName: '',
+    roundTitle: '',
   });
 
   const queryCandidateValid = Boolean(
@@ -465,6 +480,20 @@ function InterviewsPageContent() {
                             Invite Sent
                           </span>
                         )}
+                        {item.calibration && item.calibration.count > 0 && (
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${
+                              item.calibration.disagreement_detected
+                                ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            }`}
+                          >
+                            {item.calibration.disagreement_detected && (
+                              <AlertTriangle className="w-3 h-3" />
+                            )}
+                            {item.calibration.consensus_label} · {item.calibration.avg_overall}/5
+                          </span>
+                        )}
                       </div>
                       <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1">
                         <span className="flex items-center gap-1 font-semibold text-slate-700">
@@ -483,6 +512,21 @@ function InterviewsPageContent() {
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {item.id && (
                       <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setScorecardModal({
+                              isOpen: true,
+                              interviewId: item.id ?? null,
+                              candidateName: displayName,
+                              roundTitle: item.round_title || 'Interview Round',
+                            })
+                          }
+                          className="px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <ClipboardCheck className="w-3.5 h-3.5" />
+                          Scorecard{item.calibration && item.calibration.count > 0 ? ` (${item.calibration.count})` : ''}
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleOpenPrepKit(item, displayName)}
@@ -746,6 +790,14 @@ function InterviewsPageContent() {
         isLoading={prepModalState.isLoading}
         onClose={() => setPrepModalState((prev) => ({ ...prev, isOpen: false }))}
         onRegenerate={prepModalState.interviewId ? handleRegeneratePrepKit : undefined}
+      />
+      <ScorecardModal
+        isOpen={scorecardModal.isOpen}
+        onClose={() => setScorecardModal((prev) => ({ ...prev, isOpen: false }))}
+        interviewId={scorecardModal.interviewId}
+        candidateName={scorecardModal.candidateName}
+        roundTitle={scorecardModal.roundTitle}
+        onUpdated={refreshData}
       />
     </div>
   );

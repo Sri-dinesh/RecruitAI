@@ -19,9 +19,19 @@ import {
   TrendingUp,
   AlertCircle,
   AlertTriangle,
-  ShieldCheck
+  ShieldCheck,
+  ShieldAlert,
+  Copy,
+  Check,
 } from 'lucide-react';
-import { useRecruitment, Candidate, CandidateStatus } from '@/context/RecruitmentContext';
+import { useRecruitment } from '@/context/RecruitmentContext';
+
+const MATRIX_GRID_COLS: Readonly<Record<number, string>> = {
+  1: 'grid-cols-1',
+  2: 'grid-cols-2',
+  3: 'grid-cols-3',
+  4: 'grid-cols-4',
+};
 
 export default function ComparePage() {
   const {
@@ -35,6 +45,7 @@ export default function ComparePage() {
   } = useRecruitment();
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [memoCopied, setMemoCopied] = useState(false);
 
   // Automatically select top 2 candidates by default if available
   useEffect(() => {
@@ -49,6 +60,44 @@ export default function ComparePage() {
 
   const selectedCandidates = candidates.filter(c => selectedIds.includes(c.candidate_id));
   const unselectedCandidates = candidates.filter(c => !selectedIds.includes(c.candidate_id));
+  const matrixColsClass = MATRIX_GRID_COLS[selectedCandidates.length] ?? 'grid-cols-2';
+
+  const handleCopyDecisionMemo = async () => {
+    const lines = [
+      `# Candidate Comparison Memo — ${jd?.role || 'Active Requisition'}`,
+      `Generated: ${new Date().toISOString()}`,
+      '',
+      ...selectedCandidates.map((cand) => {
+        const displayName = maskName(cand.name, cand.candidate_id);
+        const ko = cand.knockout_evaluation?.status ?? 'unassessed';
+        const sc = cand.scorecard_calibration;
+        const hm = cand.hm_feedback ?? [];
+        const hmApprove = hm.filter((f) => f.decision === 'approve').length;
+        const hmHold = hm.filter((f) => f.decision === 'hold').length;
+        const hmReject = hm.filter((f) => f.decision === 'reject').length;
+        return [
+          `## ${displayName} (${Math.round(cand.match_score || 0)}% rubric fit)`,
+          `- Stage: ${candidateStatuses[cand.candidate_id] ?? cand.status ?? 'new'} | Experience: ${cand.experience_years ?? 'N/A'} yrs | Gate: ${ko}`,
+          `- Matched: ${(cand.matched_skills || []).join(', ') || 'None'}`,
+          `- Gaps: ${(cand.gaps || []).join(', ') || 'None'}`,
+          sc && sc.count > 0
+            ? `- Interview Panel: ${sc.consensus_label} (${sc.avg_overall}/5 across ${sc.count} scorecard(s))${sc.disagreement_detected ? ` — SPLIT: ${sc.disagreement_reasons.join('; ')}` : ''}`
+            : '- Interview Panel: Pending',
+          hm.length > 0
+            ? `- HM Feedback: ${hmApprove} Approve, ${hmHold} Hold, ${hmReject} Reject`
+            : '- HM Feedback: None',
+          '',
+        ].join('\n');
+      }),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setMemoCopied(true);
+      setTimeout(() => setMemoCopied(false), 2000);
+    } catch {
+      // clipboard unavailable
+    }
+  };
 
   const handleToggleCandidate = (id: string) => {
     if (selectedIds.includes(id)) {
@@ -86,7 +135,17 @@ export default function ComparePage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {selectedCandidates.length >= 2 && (
+            <button
+              type="button"
+              onClick={() => void handleCopyDecisionMemo()}
+              className="px-3.5 py-2 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+            >
+              {memoCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {memoCopied ? 'Copied Memo' : 'Copy Decision Memo'}
+            </button>
+          )}
           {candidates.length >= 2 && (
             <button
               onClick={handleSelectTop2}
@@ -163,7 +222,7 @@ export default function ComparePage() {
         <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-x-auto">
           <div className="min-w-[750px]">
             {/* Matrix Header Row */}
-            <div className={`grid grid-cols-${selectedCandidates.length} divide-x divide-slate-100 border-b border-slate-200 bg-slate-50/60`}>
+            <div className={`grid ${matrixColsClass} divide-x divide-slate-100 border-b border-slate-200 bg-slate-50/60`}>
               {selectedCandidates.map((cand) => {
                 const displayName = maskName(cand.name, cand.candidate_id);
                 const status = candidateStatuses[cand.candidate_id];
@@ -223,7 +282,7 @@ export default function ComparePage() {
             <div className="p-4 bg-slate-100/50 border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider">
               Experience & Domain Seniority
             </div>
-            <div className={`grid grid-cols-${selectedCandidates.length} divide-x divide-slate-100 border-b border-slate-200`}>
+            <div className={`grid ${matrixColsClass} divide-x divide-slate-100 border-b border-slate-200`}>
               {selectedCandidates.map((cand) => (
                 <div key={cand.candidate_id} className="p-6 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
@@ -256,7 +315,7 @@ export default function ComparePage() {
             <div className="p-4 bg-slate-100/50 border-b border-slate-200 text-xs font-bold text-emerald-700 uppercase tracking-wider">
               Matched Competencies
             </div>
-            <div className={`grid grid-cols-${selectedCandidates.length} divide-x divide-slate-100 border-b border-slate-200`}>
+            <div className={`grid ${matrixColsClass} divide-x divide-slate-100 border-b border-slate-200`}>
               {selectedCandidates.map((cand) => (
                 <div key={cand.candidate_id} className="p-6 space-y-2">
                   <div className="flex flex-wrap gap-1.5">
@@ -278,7 +337,7 @@ export default function ComparePage() {
             <div className="p-4 bg-slate-100/50 border-b border-slate-200 text-xs font-bold text-rose-600 uppercase tracking-wider">
               Identified Skill Gaps
             </div>
-            <div className={`grid grid-cols-${selectedCandidates.length} divide-x divide-slate-100 border-b border-slate-200`}>
+            <div className={`grid ${matrixColsClass} divide-x divide-slate-100 border-b border-slate-200`}>
               {selectedCandidates.map((cand) => (
                 <div key={cand.candidate_id} className="p-6 space-y-2">
                   <div className="flex flex-wrap gap-1.5">
@@ -300,7 +359,7 @@ export default function ComparePage() {
             <div className="p-4 bg-rose-50/60 border-b border-rose-100 text-xs font-bold text-rose-700 uppercase tracking-wider flex items-center gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5" /> Red Flags & Risk Signals
             </div>
-            <div className={`grid grid-cols-${selectedCandidates.length} divide-x divide-slate-100 border-b border-slate-200`}>
+            <div className={`grid ${matrixColsClass} divide-x divide-slate-100 border-b border-slate-200`}>
               {selectedCandidates.map((cand) => (
                 <div key={cand.candidate_id} className="p-6 space-y-2">
                   {cand.red_flags && cand.red_flags.length > 0 ? (
@@ -332,11 +391,107 @@ export default function ComparePage() {
               ))}
             </div>
 
+            {/* Matrix Section: Weighted 5-Pillar Rubric & Knockout Gate */}
+            <div className="p-4 bg-slate-100/70 border-b border-slate-200 text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+              <ShieldAlert className="w-3.5 h-3.5 text-indigo-600" /> Weighted Rubric & Knockout Gate
+            </div>
+            <div className={`grid ${matrixColsClass} divide-x divide-slate-100 border-b border-slate-200`}>
+              {selectedCandidates.map((cand) => {
+                const bd = cand.score_breakdown;
+                const w = bd?.weights ?? { technical: 35, experience: 25, architecture: 15, leadership: 15, education: 10 };
+                const ko = cand.knockout_evaluation;
+                return (
+                  <div key={cand.candidate_id} className="p-6 space-y-2.5 text-xs">
+                    {ko && ko.checks.length > 0 ? (
+                      <span
+                        className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                          ko.passed
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {ko.passed ? 'Gates Passed' : `Flagged (${ko.failed_reasons.length})`}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-slate-400 italic">No active gates</span>
+                    )}
+                    {bd ? (
+                      <div className="space-y-1 text-[11px] font-mono text-slate-700">
+                        <div>Tech: <strong>{bd.technical_score}</strong>/{w.technical}</div>
+                        <div>Exp: <strong>{bd.experience_score}</strong>/{w.experience}</div>
+                        <div>Arch: <strong>{bd.architecture_score}</strong>/{w.architecture}</div>
+                        <div>Lead: <strong>{bd.leadership_score}</strong>/{w.leadership}</div>
+                        <div>Edu: <strong>{bd.education_score}</strong>/{w.education}</div>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-400 italic">Re-calibrate rubric for breakdown</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Matrix Section: Interview Panel Scorecards & HM Consensus */}
+            <div className="p-4 bg-indigo-50/70 border-b border-indigo-100 text-xs font-bold text-indigo-900 uppercase tracking-wider">
+              Interview Panel Calibration & HM Consensus
+            </div>
+            <div className={`grid ${matrixColsClass} divide-x divide-slate-100 border-b border-slate-200`}>
+              {selectedCandidates.map((cand) => {
+                const sc = cand.scorecard_calibration;
+                const hm = cand.hm_feedback ?? [];
+                const hmApprove = hm.filter((f) => f.decision === 'approve').length;
+                const hmHold = hm.filter((f) => f.decision === 'hold').length;
+                const hmReject = hm.filter((f) => f.decision === 'reject').length;
+                return (
+                  <div key={cand.candidate_id} className="p-6 space-y-2.5 text-xs">
+                    {sc && sc.count > 0 ? (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                              sc.disagreement_detected
+                                ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            }`}
+                          >
+                            {sc.consensus_label}
+                          </span>
+                          <span className="font-mono font-black text-indigo-700">
+                            {sc.avg_overall}/5 ({sc.count})
+                          </span>
+                        </div>
+                        {sc.disagreement_detected && (
+                          <p className="text-[11px] text-amber-800 font-medium">
+                            ⚠ {sc.disagreement_reasons[0]}
+                          </p>
+                        )}
+                        <p className="text-[10px] font-mono text-slate-500">
+                          T:{sc.avg_by_competency.technical_depth} · P:{sc.avg_by_competency.problem_solving} · A:{sc.avg_by_competency.architecture} · C:{sc.avg_by_competency.communication} · Collab:{sc.avg_by_competency.culture_collaboration}
+                        </p>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-slate-400 italic block">No interview scorecards yet</span>
+                    )}
+                    <div className="pt-2 border-t border-slate-100 text-[11px]">
+                      <span className="font-bold text-slate-500 block">HM Shortlist Votes:</span>
+                      {hm.length > 0 ? (
+                        <span className="font-semibold text-slate-800">
+                          {hmApprove} Approve · {hmHold} Hold · {hmReject} Reject
+                        </span>
+                      ) : (
+                        <span className="text-slate-400 italic">None</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
             {/* Matrix Section: Recruiter Rubric Evaluations */}
             <div className="p-4 bg-indigo-50/60 border-b border-indigo-100 text-xs font-bold text-indigo-900 uppercase tracking-wider">
-              Recruiter Evaluation Ratings & Feedback
+              Recruiter Quick Notes (Local)
             </div>
-            <div className={`grid grid-cols-${selectedCandidates.length} divide-x divide-slate-100 border-b border-slate-200`}>
+            <div className={`grid ${matrixColsClass} divide-x divide-slate-100 border-b border-slate-200`}>
               {selectedCandidates.map((cand) => {
                 const notes = evalNotes[cand.candidate_id];
                 return (
@@ -365,7 +520,7 @@ export default function ComparePage() {
             </div>
 
             {/* Matrix Action Buttons Row */}
-            <div className={`grid grid-cols-${selectedCandidates.length} divide-x divide-slate-100 bg-slate-50/80 p-4`}>
+            <div className={`grid ${matrixColsClass} divide-x divide-slate-100 bg-slate-50/80 p-4`}>
               {selectedCandidates.map((cand) => {
                 const displayName = maskName(cand.name, cand.candidate_id);
                 const status = candidateStatuses[cand.candidate_id];
