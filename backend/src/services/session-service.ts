@@ -408,6 +408,7 @@ export class SessionService {
             : [],
           linkedin_url:
             typeof metadata['linkedin_url'] === 'string' ? metadata['linkedin_url'] : null,
+          hm_feedback: Array.isArray(metadata['hm_feedback']) ? metadata['hm_feedback'] : [],
         });
       }
 

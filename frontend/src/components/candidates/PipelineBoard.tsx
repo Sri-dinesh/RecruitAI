@@ -167,12 +167,27 @@ export default function PipelineBoard({
                           </div>
                         </div>
 
-                        {/* Top Skills & Portal Source */}
-                        {cand.source === 'public_portal' && (
-                          <div className="mt-2">
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-bold uppercase tracking-wide">
-                              Portal
-                            </span>
+                        {/* Top Skills & Portal Source / HM Consensus */}
+                        {(cand.source === 'public_portal' || (cand.hm_feedback?.length ?? 0) > 0) && (
+                          <div className="mt-2 flex flex-wrap gap-1">
+                            {cand.source === 'public_portal' && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-bold uppercase tracking-wide">
+                                Portal
+                              </span>
+                            )}
+                            {cand.hm_feedback && cand.hm_feedback.length > 0 && (() => {
+                              const approve = cand.hm_feedback.filter((f) => f.decision === 'approve').length;
+                              const hold = cand.hm_feedback.filter((f) => f.decision === 'hold').length;
+                              const reject = cand.hm_feedback.filter((f) => f.decision === 'reject').length;
+                              return (
+                                <span
+                                  title={`HM Feedback: ${approve} Approve, ${hold} Hold, ${reject} Reject`}
+                                  className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[9px] font-bold"
+                                >
+                                  HM: {approve}✓ {hold > 0 ? `${hold}? ` : ''}{reject > 0 ? `${reject}×` : ''}
+                                </span>
+                              );
+                            })()}
                           </div>
                         )}
                         {(cand.matched_skills || cand.skills || []).length > 0 && (

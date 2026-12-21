@@ -31,17 +31,20 @@ import {
   MessageSquare,
   CalendarClock,
   UserCheck,
+  Share2,
 } from 'lucide-react';
 import { useRecruitment, Candidate, CandidateStatus } from '@/context/RecruitmentContext';
 import AtsExportModal from '@/components/export/AtsExportModal';
 import PipelineBoard from '@/components/candidates/PipelineBoard';
 import RejectionReasonModal from '@/components/candidates/RejectionReasonModal';
+import ShareShortlistModal from '@/components/candidates/ShareShortlistModal';
 import { getStageMeta, PIPELINE_STAGE_LIST } from '@/components/candidates/stageMeta';
 
 export default function CandidatesPage() {
   const {
     candidates,
     candidateStatuses,
+    activeSessionId,
     handleSetStatus,
     handleBulkSetStatus,
     setInspectedCandidate,
@@ -60,6 +63,7 @@ export default function CandidatesPage() {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadFeedback, setUploadFeedback] = useState<string | null>(null);
   const [showAtsExport, setShowAtsExport] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [pendingReject, setPendingReject] = useState<
     | { mode: 'single'; candidate: Candidate }
@@ -219,7 +223,16 @@ export default function CandidatesPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setShowShareModal(true)}
+            disabled={!activeSessionId || candidates.length === 0}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white border border-indigo-200 hover:bg-indigo-50 text-indigo-700 text-xs font-bold transition shadow-sm disabled:opacity-50 cursor-pointer"
+          >
+            <Share2 className="w-4 h-4" />
+            <span>Share Shortlist</span>
+          </button>
           <button
             onClick={() => setShowAtsExport(true)}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition shadow-sm"
@@ -398,6 +411,13 @@ export default function CandidatesPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowShareModal(true)}
+              className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" /> Share
+            </button>
             <button
               type="button"
               onClick={() => handleBulkStageAction('shortlisted')}
@@ -819,6 +839,14 @@ export default function CandidatesPage() {
         </div>
        )}
       <AtsExportModal isOpen={showAtsExport} onClose={() => setShowAtsExport(false)} />
+      <ShareShortlistModal
+        isOpen={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        activeSessionId={activeSessionId}
+        candidates={candidates}
+        initialSelectedIds={Array.from(selectedIds)}
+        maskName={maskName}
+      />
       <RejectionReasonModal
         isOpen={pendingReject !== null}
         targetLabel={

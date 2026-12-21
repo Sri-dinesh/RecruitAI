@@ -20,6 +20,7 @@ export * from './payment.js';
 export * from './portal.js';
 export * from './privacy.js';
 export * from './reports.js';
+export * from './review.js';
 export * from './rubric.js';
 export * from './sessions.js';
 export * from './user.js';

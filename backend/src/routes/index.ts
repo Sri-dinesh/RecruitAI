@@ -15,6 +15,7 @@ import type { PaymentService } from '../services/payment-service.js';
 import type { PortalService } from '../services/portal-service.js';
 import type { PrivacyService } from '../services/privacy-service.js';
 import type { ReportService } from '../services/report-service.js';
+import type { ReviewService } from '../services/review-service.js';
 import type { SessionService } from '../services/session-service.js';
 import type { UserService } from '../services/user-service.js';
 import { metricsRegistry, type RedMetricsRegistry } from '../telemetry/metrics.js';
@@ -32,6 +33,10 @@ import {
 } from './portal.js';
 import { createPrivacyRouter } from './privacy.js';
 import { createReportsRouter } from './reports.js';
+import {
+  createPublicReviewRouter,
+  createReviewManagementRouter,
+} from './review.js';
 import { createRubricRouter } from './rubric.js';
 import { createSessionsRouter } from './sessions.js';
 import { createUsersRouter } from './users.js';
@@ -90,6 +95,7 @@ export interface ApiRouterOptions {
   readonly userService?: UserService;
   readonly privacyService?: PrivacyService;
   readonly portalService?: PortalService;
+  readonly reviewService?: ReviewService;
   /** Shared Redis store for fleet-wide tiered quotas (tests pass `null`). */
   readonly rateLimitStore?: RedisStore | null;
 }
@@ -177,6 +183,24 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
       ...(options.paymentService === undefined ? {} : { paymentService: options.paymentService }),
       ...(options.portalService === undefined ? {} : { portalService: options.portalService }),
       rateLimitStore: options.rateLimitStore ?? null,
+    }),
+  );
+  router.use(
+    '/public',
+    createPublicReviewRouter({
+      ...(options.config === undefined ? {} : { config: options.config }),
+      ...storeOptions,
+      ...(options.reviewService === undefined ? {} : { reviewService: options.reviewService }),
+      rateLimitStore: options.rateLimitStore ?? null,
+    }),
+  );
+  router.use(
+    '/sessions',
+    createReviewManagementRouter({
+      ...(options.config === undefined ? {} : { config: options.config }),
+      auth: authed,
+      ...storeOptions,
+      ...(options.reviewService === undefined ? {} : { reviewService: options.reviewService }),
     }),
   );
   router.use(

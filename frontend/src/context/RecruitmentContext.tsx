@@ -106,6 +106,18 @@ export interface ScreeningAnswer {
   answer: string;
 }
 
+export interface HiringManagerFeedback {
+  id: string;
+  review_link_id: string;
+  link_label: string;
+  reviewer_name: string;
+  reviewer_email: string;
+  decision: 'approve' | 'hold' | 'reject';
+  comment: string;
+  submitted_at: string;
+  updated_at: string;
+}
+
 export interface Candidate {
   candidate_id: string;
   name: string;
@@ -140,6 +152,7 @@ export interface Candidate {
   rubric_version?: number | null;
   screening_answers?: ScreeningAnswer[];
   linkedin_url?: string | null;
+  hm_feedback?: HiringManagerFeedback[];
 }
 
 export interface JobDescription {

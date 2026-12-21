@@ -545,6 +545,45 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
                 )}
               </div>
             )}
+            {activeCandidate.hm_feedback && activeCandidate.hm_feedback.length > 0 && (
+              <div className="p-4 border border-indigo-200 rounded-2xl bg-indigo-50/40 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-indigo-900">
+                    Hiring Manager Feedback ({activeCandidate.hm_feedback.length})
+                  </span>
+                  <span className="text-[10px] font-bold text-indigo-700 bg-white border border-indigo-200 px-2 py-0.5 rounded-full">
+                    Advisory Only
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {activeCandidate.hm_feedback.map((fb) => (
+                    <div
+                      key={fb.id}
+                      className="bg-white border border-indigo-100 rounded-xl p-2.5 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-800 truncate">
+                          {fb.reviewer_name}{' '}
+                          <span className="text-slate-400 font-normal">· {fb.link_label}</span>
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border shrink-0 ${
+                            fb.decision === 'approve'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : fb.decision === 'hold'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                          }`}
+                        >
+                          {fb.decision}
+                        </span>
+                      </div>
+                      {fb.comment && <p className="text-slate-600">{fb.comment}</p>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {activeCandidate.screening_answers && activeCandidate.screening_answers.length > 0 && (
               <div className="p-4 border border-slate-200 rounded-2xl bg-slate-50/70 space-y-2.5">
                 <span className="text-xs font-extrabold uppercase tracking-wider text-slate-600 block">
