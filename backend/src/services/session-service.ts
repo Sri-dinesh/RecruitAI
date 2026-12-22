@@ -405,9 +405,11 @@ export class SessionService {
                 ? metadata['rubric_version']
                 : null,
           source: typeof metadata['source'] === 'string' ? metadata['source'] : null,
-          screening_answers: Array.isArray(metadata['screening_answers'])
-            ? metadata['screening_answers']
-            : [],
+          screening_answers: Array.isArray(reasoning['screening_answers'])
+            ? reasoning['screening_answers']
+            : Array.isArray(metadata['screening_answers'])
+              ? metadata['screening_answers']
+              : [],
           linkedin_url:
             typeof metadata['linkedin_url'] === 'string' ? metadata['linkedin_url'] : null,
           hm_feedback: Array.isArray(metadata['hm_feedback']) ? metadata['hm_feedback'] : [],
@@ -470,7 +472,7 @@ export class SessionService {
           } catch {
             feedback = { notes: feedback };
           }
-        } else if (typeof feedback !== 'object' || feedback === null) {
+        } else if (typeof feedback !== 'object' || feedback === null || Array.isArray(feedback)) {
           feedback = {};
         }
         const feedbackRecord = feedback as Record<string, unknown>;
@@ -502,7 +504,9 @@ export class SessionService {
               : null,
           notes: typeof feedbackRecord['notes'] === 'string' ? feedbackRecord['notes'] : '',
           prep_kit:
-            typeof feedbackRecord['prep_kit'] === 'object' && feedbackRecord['prep_kit'] !== null
+            typeof feedbackRecord['prep_kit'] === 'object' &&
+            feedbackRecord['prep_kit'] !== null &&
+            !Array.isArray(feedbackRecord['prep_kit'])
               ? feedbackRecord['prep_kit']
               : null,
           invite_sent_at:

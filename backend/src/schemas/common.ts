@@ -19,6 +19,24 @@ import { z } from 'zod';
 
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Accepts only valid `http:` or `https:` URLs (blocks `javascript:`, `data:`, etc.). */
+export function isSafeHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function safeHttpUrlSchema(maxLength = 1000) {
+  return z
+    .string()
+    .trim()
+    .max(maxLength)
+    .refine(isSafeHttpUrl, { message: 'URL must start with http:// or https://.' });
+}
+
 export interface FastApiIssueMeta {
   readonly type: string;
   readonly msg: string;

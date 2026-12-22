@@ -164,7 +164,9 @@ export class InterviewService {
         : 'Interview Round';
     const notes = typeof feedback['notes'] === 'string' ? feedback['notes'] : '';
     const prepKit =
-      typeof feedback['prep_kit'] === 'object' && feedback['prep_kit'] !== null
+      typeof feedback['prep_kit'] === 'object' &&
+      feedback['prep_kit'] !== null &&
+      !Array.isArray(feedback['prep_kit'])
         ? feedback['prep_kit']
         : null;
     const inviteSentAt =
@@ -209,23 +211,26 @@ export class InterviewService {
     }
 
     const meta = asJsonObject(candidate['metadata']);
-    const app = await store.getApplicationForCandidate(normUserId, normCandidateId);
-    const reasoning = app ? asJsonObject(app['match_reasoning']) : {};
-
     let jdStructured: Record<string, unknown> = {};
+    let sessionJobId: string | undefined;
     const targetSessionId =
       sessionId ?? (typeof meta['session_id'] === 'string' ? meta['session_id'] : null);
     if (targetSessionId) {
       const session = await store.getSession(normUserId, targetSessionId);
       const jobId = typeof session?.['job_id'] === 'string' ? session['job_id'] : null;
       if (jobId) {
+        sessionJobId = jobId;
         const job = await store.getJobStructured(normUserId, jobId);
-        jdStructured = asJsonObject(job);
+        jdStructured =
+          job && 'jd_structured' in job ? asJsonObject(job['jd_structured']) : asJsonObject(job);
       }
     }
+    const app = await store.getApplicationForCandidate(normUserId, normCandidateId, sessionJobId);
+    const reasoning = app ? asJsonObject(app['match_reasoning']) : {};
     if (Object.keys(jdStructured).length === 0 && typeof app?.['job_id'] === 'string') {
       const job = await store.getJobStructured(normUserId, app['job_id']);
-      jdStructured = asJsonObject(job);
+      jdStructured =
+        job && 'jd_structured' in job ? asJsonObject(job['jd_structured']) : asJsonObject(job);
     }
 
     const rawNotes = Array.isArray(meta['recruiter_notes']) ? meta['recruiter_notes'] : [];

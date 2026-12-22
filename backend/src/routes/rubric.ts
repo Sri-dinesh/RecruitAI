@@ -13,6 +13,8 @@ import {
 } from '../schemas/rubric.js';
 import { createRubricService, type RubricService } from '../services/rubric-service.js';
 
+import { routeParam } from './params.js';
+
 export interface RubricRouterOptions {
   readonly config?: AppConfig;
   readonly queryStore?: WorkspaceQueryStore;
@@ -20,8 +22,14 @@ export interface RubricRouterOptions {
   readonly auth?: RequestHandler;
 }
 
-function param(value: string | string[] | undefined): string {
-  return Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
+function resolveRubricService(options: RubricRouterOptions): RubricService {
+  return (
+    options.rubricService ??
+    createRubricService({
+      ...(options.config === undefined ? {} : { config: options.config }),
+      ...(options.queryStore === undefined ? {} : { queryStore: options.queryStore }),
+    })
+  );
 }
 
 /**
@@ -34,17 +42,12 @@ function param(value: string | string[] | undefined): string {
  */
 export function createRubricRouter(options: RubricRouterOptions = {}): Router {
   const router = Router();
-  const service =
-    options.rubricService ??
-    createRubricService({
-      ...(options.config === undefined ? {} : { config: options.config }),
-      ...(options.queryStore === undefined ? {} : { queryStore: options.queryStore }),
-    });
+  const service = resolveRubricService(options);
   const auth =
     options.auth ?? (options.config ? requireAuth({ config: options.config }) : requireAuth());
 
   router.get('/:session_id/rubric', auth, async (req, res) => {
-    res.json(await service.getRubric(getCurrentUserId(), param(req.params['session_id'])));
+    res.json(await service.getRubric(getCurrentUserId(), routeParam(req.params['session_id'])));
   });
 
   router.post(
@@ -56,7 +59,7 @@ export function createRubricRouter(options: RubricRouterOptions = {}): Router {
       res.json(
         await service.previewRubric(
           getCurrentUserId(),
-          param(req.params['session_id']),
+          routeParam(req.params['session_id']),
           body.weights,
           body.knockout_rules,
         ),
@@ -73,7 +76,7 @@ export function createRubricRouter(options: RubricRouterOptions = {}): Router {
       res.json(
         await service.applyRubric(
           getCurrentUserId(),
-          param(req.params['session_id']),
+          routeParam(req.params['session_id']),
           body.weights,
           body.knockout_rules,
           body.note,
@@ -83,7 +86,7 @@ export function createRubricRouter(options: RubricRouterOptions = {}): Router {
   );
 
   router.post('/:session_id/rubric/reset', auth, async (req, res) => {
-    res.json(await service.resetRubric(getCurrentUserId(), param(req.params['session_id'])));
+    res.json(await service.resetRubric(getCurrentUserId(), routeParam(req.params['session_id'])));
   });
 
   return router;

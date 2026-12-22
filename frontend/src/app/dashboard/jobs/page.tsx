@@ -47,8 +47,8 @@ export default function JobsPage() {
       } else {
         setFeedback({ type: 'error', message: res.error || 'Failed to parse Job Description file' });
       }
-    } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message });
+    } catch (err: unknown) {
+      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'Upload failed' });
     } finally {
       setIsSubmitting(false);
     }
@@ -67,8 +67,8 @@ export default function JobsPage() {
       } else {
         setFeedback({ type: 'error', message: res.error || 'Failed to process Job Description text' });
       }
-    } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message });
+    } catch (err: unknown) {
+      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'Processing failed' });
     } finally {
       setIsSubmitting(false);
     }

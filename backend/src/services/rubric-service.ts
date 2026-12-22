@@ -1,13 +1,10 @@
-import { randomUUID } from 'node:crypto';
-
 import type { AppConfig } from '../config/index.js';
 import {
   createWorkspaceQueryStore,
   type DbRow,
   type WorkspaceQueryStore,
 } from '../db/workspace-query-store.js';
-import type { Candidate } from '../schemas/candidate.js';
-import { jobDescriptionSchema, type JobDescription } from '../schemas/jd.js';
+import type { JobDescription } from '../schemas/jd.js';
 import {
   DEFAULT_KNOCKOUT_RULES,
   DEFAULT_RUBRIC_WEIGHTS,
@@ -21,8 +18,14 @@ import {
   type RubricRevision,
   type RubricWeights,
 } from '../schemas/rubric.js';
-import { HttpError } from '../types/errors.js';
 import { evaluateCandidateDetailed } from './matching.js';
+import {
+  cloneCandidateModel,
+  collectSessionCandidates,
+  persistCandidateEvaluation,
+  resolveOwnedSessionJob,
+  type SessionCandidateEntry,
+} from './session-job-context.js';
 import { asJsonObject } from './session-service.js';
 
 export interface RubricServiceOptions {
@@ -43,73 +46,8 @@ interface ResolvedSessionJob {
   readonly history: RubricRevision[];
 }
 
-interface SessionCandidateEntry {
-  readonly candidateId: string;
-  readonly candidateRow: DbRow;
-  readonly metadata: Record<string, unknown>;
-  readonly applicationRow: DbRow | undefined;
-  readonly model: Candidate;
-}
-
-function asStringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string')
-    : [];
-}
-
-function asNumber(value: unknown, fallback = 0): number {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value;
-  }
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
-}
-
-function buildCandidateModel(row: DbRow, metadata: Record<string, unknown>): Candidate {
-  const id = typeof row['id'] === 'string' ? row['id'] : '';
-  const name = typeof row['full_name'] === 'string' ? row['full_name'] : 'Candidate';
-  const location = typeof metadata['location'] === 'string' ? metadata['location'] : null;
-  return {
-    candidate_id: id,
-    name,
-    raw_text: typeof row['raw_resume_text'] === 'string' ? row['raw_resume_text'] : '',
-    match_score: null,
-    matched_skills: [],
-    gaps: [],
-    experience_years: asNumber(metadata['experience_years'], 0),
-    red_flags: [],
-    email: typeof row['email'] === 'string' ? row['email'] : null,
-    phone: typeof row['phone'] === 'string' ? row['phone'] : null,
-    location,
-    headline: typeof metadata['headline'] === 'string' ? metadata['headline'] : null,
-    summary: typeof metadata['summary'] === 'string' ? metadata['summary'] : null,
-    skills: asStringArray(metadata['skills']),
-    work_experience: asStringArray(metadata['work_experience']),
-    education: asStringArray(metadata['education']),
-    certifications: asStringArray(metadata['certifications']),
-    links: asStringArray(metadata['links']),
-    languages: asStringArray(metadata['languages']),
-    consent_at: typeof metadata['consent_at'] === 'string' ? metadata['consent_at'] : null,
-    consent_version:
-      typeof metadata['consent_version'] === 'string' ? metadata['consent_version'] : '1.0',
-    source: typeof metadata['source'] === 'string' ? metadata['source'] : 'direct_upload',
-  };
-}
-
-function cloneCandidateModel(model: Candidate): Candidate {
-  return {
-    ...model,
-    skills: [...model.skills],
-    work_experience: [...model.work_experience],
-    education: [...model.education],
-    certifications: [...model.certifications],
-    links: [...model.links],
-    languages: [...model.languages],
-  };
 }
 
 function buildRankMap(items: ReadonlyArray<{ candidateId: string; score: number; name: string }>): Map<string, number> {
@@ -172,21 +110,7 @@ export class RubricService {
   }
 
   private async resolveSessionJob(userId: string, sessionId: string): Promise<ResolvedSessionJob> {
-    const store = this.getStore();
-    const session = await store.getSession(userId, sessionId);
-    if (!session) {
-      throw new HttpError(404, 'Campaign session not found.');
-    }
-    const jobId = session['job_id'];
-    if (typeof jobId !== 'string' || !jobId) {
-      throw new HttpError(404, 'No job requisition is configured for this session yet.');
-    }
-    const jobRow = await store.getJobStructured(userId, jobId);
-    if (!jobRow) {
-      throw new HttpError(404, 'Job requisition not found.');
-    }
-    const jdRaw = asJsonObject(jobRow['jd_structured']);
-    const jd = jobDescriptionSchema.parse(jdRaw);
+    const { jobId, jdRaw, jd } = await resolveOwnedSessionJob(this.getStore(), userId, sessionId);
     const weights = parseStoredRubricWeights(jdRaw['rubric_weights']);
     const knockoutRules = parseStoredKnockoutRules(jdRaw['knockout_rules']);
     const versionRaw = Number(jdRaw['rubric_version']);
@@ -203,44 +127,7 @@ export class RubricService {
     sessionId: string,
     jobId: string,
   ): Promise<SessionCandidateEntry[]> {
-    const store = this.getStore();
-    const candidates = await store.listCandidates(userId);
-    const applications = await store.listApplications(userId);
-    const relationalIds = new Set(await store.listSessionCandidates(sessionId));
-
-    const appsForJob = new Map<string, DbRow>();
-    for (const app of applications) {
-      const candidateId = app['candidate_id'];
-      if (app['job_id'] === jobId && typeof candidateId === 'string') {
-        appsForJob.set(candidateId, app);
-      }
-    }
-
-    const entries: SessionCandidateEntry[] = [];
-    for (const row of candidates) {
-      const candidateId = row['id'];
-      if (typeof candidateId !== 'string' || !candidateId) {
-        continue;
-      }
-      const metadata = asJsonObject(row['metadata']);
-      const sessionIds = asStringArray(metadata['session_ids']);
-      const belongs =
-        relationalIds.has(candidateId) ||
-        appsForJob.has(candidateId) ||
-        metadata['session_id'] === sessionId ||
-        sessionIds.includes(sessionId);
-      if (!belongs) {
-        continue;
-      }
-      entries.push({
-        candidateId,
-        candidateRow: row,
-        metadata,
-        applicationRow: appsForJob.get(candidateId),
-        model: buildCandidateModel(row, metadata),
-      });
-    }
-    return entries;
+    return collectSessionCandidates(this.getStore(), userId, sessionId, jobId);
   }
 
   private computeSummary(
@@ -477,58 +364,7 @@ export class RubricService {
         flaggedCount += 1;
       }
 
-      // Preserve existing manual rubric ratings, notes, status, and stage history.
-      const existingAppReasoning = asJsonObject(entry.applicationRow?.['match_reasoning']);
-      const nextMatchReasoning: Record<string, unknown> = {
-        ...existingAppReasoning,
-        matched_skills: detailed.candidate.matched_skills ?? [],
-        gaps: detailed.candidate.gaps ?? [],
-        red_flags: detailed.candidate.red_flags ?? [],
-        summary: detailed.candidate.summary ?? '',
-        score_breakdown: detailed.breakdown,
-        knockout_evaluation: detailed.knockout,
-        skill_evidence: detailed.evidence,
-        rubric_version: nextVersion,
-      };
-
-      const existingStatus =
-        typeof entry.applicationRow?.['status'] === 'string' && entry.applicationRow['status']
-          ? entry.applicationRow['status']
-          : typeof entry.metadata['status'] === 'string' && entry.metadata['status']
-            ? entry.metadata['status']
-            : 'new';
-
-      const appId = entry.applicationRow?.['id'];
-      if (typeof appId === 'string' && appId) {
-        await store.updateApplication(userId, appId, {
-          match_score: detailed.totalScore,
-          match_reasoning: nextMatchReasoning,
-        });
-      } else {
-        await store.insertApplication({
-          id: randomUUID(),
-          jobId: ctx.jobId,
-          candidateId: entry.candidateId,
-          userId,
-          matchScore: detailed.totalScore,
-          matchReasoning: nextMatchReasoning,
-          status: existingStatus,
-        });
-      }
-
-      const nextMetadata: Record<string, unknown> = {
-        ...entry.metadata,
-        match_score: detailed.totalScore,
-        matched_skills: detailed.candidate.matched_skills ?? [],
-        gaps: detailed.candidate.gaps ?? [],
-        red_flags: detailed.candidate.red_flags ?? [],
-        summary: detailed.candidate.summary ?? '',
-        score_breakdown: detailed.breakdown,
-        knockout_evaluation: detailed.knockout,
-        skill_evidence: detailed.evidence,
-        rubric_version: nextVersion,
-      };
-      await store.updateCandidateMetadata(userId, entry.candidateId, nextMetadata);
+      await persistCandidateEvaluation(store, userId, ctx.jobId, entry, detailed, nextVersion);
 
       rescored.push({
         candidate_id: entry.candidateId,

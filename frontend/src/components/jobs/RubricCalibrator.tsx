@@ -22,7 +22,7 @@ import type {
   RubricRevision,
   RubricWeights,
 } from '@/context/RecruitmentContext';
-import { fetchWithAuth } from '@/lib/apiClient';
+import { extractApiError, fetchWithAuth } from '@/lib/apiClient';
 
 interface RubricPreset {
   id: string;
@@ -156,18 +156,6 @@ const PILLARS: ReadonlyArray<{
   },
 ];
 
-function extractErrorMessage(data: unknown, fallback: string): string {
-  if (data && typeof data === 'object' && 'detail' in data) {
-    const detail = (data as { detail?: unknown }).detail;
-    if (typeof detail === 'string') return detail;
-    if (detail && typeof detail === 'object' && 'message' in detail) {
-      const msg = (detail as { message?: unknown }).message;
-      if (typeof msg === 'string') return msg;
-    }
-  }
-  return fallback;
-}
-
 export default function RubricCalibrator({ activeSessionId, jd, onApplied }: RubricCalibratorProps) {
   const [weights, setWeights] = useState<RubricWeights>(jd.rubric_weights ?? DEFAULT_WEIGHTS);
   const [knockout, setKnockout] = useState<KnockoutRules>(jd.knockout_rules ?? DEFAULT_KNOCKOUT);
@@ -262,7 +250,7 @@ export default function RubricCalibrator({ activeSessionId, jd, onApplied }: Rub
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Preview failed (HTTP ${res.status})`));
+        throw new Error(extractApiError(data, `Preview failed (HTTP ${res.status})`));
       }
       setPreview(data as PreviewResult);
     } catch (err: unknown) {
@@ -298,7 +286,7 @@ export default function RubricCalibrator({ activeSessionId, jd, onApplied }: Rub
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Calibration failed (HTTP ${res.status})`));
+        throw new Error(extractApiError(data, `Calibration failed (HTTP ${res.status})`));
       }
       hydrateFromResponse(data as RubricApiResponse);
       setPreview(null);
@@ -329,7 +317,7 @@ export default function RubricCalibrator({ activeSessionId, jd, onApplied }: Rub
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Reset failed (HTTP ${res.status})`));
+        throw new Error(extractApiError(data, `Reset failed (HTTP ${res.status})`));
       }
       hydrateFromResponse(data as RubricApiResponse);
       setPreview(null);

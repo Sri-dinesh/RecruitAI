@@ -16,7 +16,8 @@
  */
 
 const EMAIL_REGEX = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/gi;
-const PHONE_REGEX = /(?:\+?\d{1,3}[-.\s]?)?(?:\(?\d{2,4}\)?[-.\s]?)?\d{3,4}[-.\s]?\d{3,4}\b/g;
+const PHONE_REGEX =
+  /(?:\+?\d{1,3}[-.\s]?)?(?:\(?\d{2,5}\)?[-.\s]?)?\d{3,5}[-.\s]?\d{3,5}\b/g;
 const URL_REGEX =
   /https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b[-a-zA-Z0-9()@:%_+.~#?&/=]*/gi;
 const ADDRESS_REGEX =
@@ -137,10 +138,11 @@ export class PiiSanitizer {
       }
 
       sanitized = sanitized.replace(new RegExp(escapeRegExp(candidateName), 'gi'), opaqueName);
-      for (const part of candidateName.split(/\s+/)) {
+      for (const rawPart of candidateName.split(/[\s,"'()[\]{}]+/)) {
+        const part = rawPart.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
         if (part.length > 2 && !NAME_STOPWORDS.has(part.toLowerCase())) {
           sanitized = sanitized.replace(
-            new RegExp(`\\b${escapeRegExp(part)}\\b`, 'gi'),
+            new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(part)}(?![\\p{L}\\p{N}])`, 'giu'),
             opaqueName,
           );
         }

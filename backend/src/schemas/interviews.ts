@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { optionalString, pydanticInt } from './common.js';
+import { isSafeHttpUrl, optionalString, pydanticInt } from './common.js';
 
 export const INTERVIEW_MODES = ['phone', 'video', 'onsite'] as const;
 export type InterviewMode = (typeof INTERVIEW_MODES)[number];
@@ -49,7 +49,16 @@ export const createInterviewSchema = z.object({
   duration_minutes: pydanticInt({ ge: 15, le: 240 }).default(45),
   mode: z.enum(INTERVIEW_MODES).default('video'),
   round_title: z.string().trim().min(1).max(160).default('Technical Interview'),
-  meeting_link: optionalString(),
+  meeting_link: z
+    .string()
+    .trim()
+    .max(1000)
+    .refine((v) => v === '' || isSafeHttpUrl(v), {
+      message: 'Meeting link must start with http:// or https://.',
+    })
+    .nullable()
+    .optional()
+    .transform((v) => (v === '' ? null : v)),
   notes: z.string().trim().max(2000).optional(),
   generate_prep_kit: z.boolean().optional(),
   send_calendar_invite: z.boolean().optional(),
@@ -60,7 +69,16 @@ export const updateInterviewSchema = z.object({
   duration_minutes: pydanticInt({ ge: 15, le: 240 }).optional(),
   mode: z.enum(INTERVIEW_MODES).optional(),
   round_title: z.string().trim().min(1).max(160).optional(),
-  meeting_link: z.string().trim().max(1000).nullable().optional(),
+  meeting_link: z
+    .string()
+    .trim()
+    .max(1000)
+    .refine((v) => v === '' || isSafeHttpUrl(v), {
+      message: 'Meeting link must start with http:// or https://.',
+    })
+    .nullable()
+    .optional()
+    .transform((v) => (v === '' ? null : v)),
   notes: z.string().trim().max(2000).optional(),
   status: z.enum(INTERVIEW_STATUSES).optional(),
 });

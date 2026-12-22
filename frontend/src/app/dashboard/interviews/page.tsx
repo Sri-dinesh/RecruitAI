@@ -24,6 +24,7 @@ import {
   type ScheduledInterview,
 } from '@/context/RecruitmentContext';
 import { fetchWithAuth } from '@/lib/apiClient';
+import { safeExternalHref } from '@/lib/url';
 import PrepKitModal from '@/components/interviews/PrepKitModal';
 import ScorecardModal from '@/components/interviews/ScorecardModal';
 
@@ -602,16 +603,20 @@ function InterviewsPageContent() {
                       </>
                     )}
 
-                    {item.meeting_link && (
-                      <a
-                        href={item.meeting_link}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm"
-                      >
-                        <Video className="w-3.5 h-3.5" /> Join <ExternalLink className="w-3 h-3" />
-                      </a>
-                    )}
+                    {(() => {
+                      const safeMeetingUrl = safeExternalHref(item.meeting_link);
+                      if (!safeMeetingUrl) return null;
+                      return (
+                        <a
+                          href={safeMeetingUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm"
+                        >
+                          <Video className="w-3.5 h-3.5" /> Join <ExternalLink className="w-3 h-3" />
+                        </a>
+                      );
+                    })()}
                   </div>
                 </div>
               );

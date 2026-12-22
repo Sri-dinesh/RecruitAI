@@ -20,6 +20,8 @@ import {
   ChevronUp,
   MessageSquare,
 } from 'lucide-react';
+import { extractApiError } from '@/lib/apiClient';
+import { safeExternalHref } from '@/lib/url';
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || '';
 
@@ -91,14 +93,6 @@ interface PublicReviewPayload {
   candidates: PublicCandidate[];
 }
 
-function extractDetail(data: unknown, fallback: string): string {
-  if (data && typeof data === 'object' && 'detail' in data) {
-    const detail = (data as { detail?: unknown }).detail;
-    if (typeof detail === 'string') return detail;
-  }
-  return fallback;
-}
-
 function decisionMeta(decision: HmDecision) {
   switch (decision) {
     case 'approve':
@@ -167,7 +161,7 @@ function ReviewContent() {
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
         if (!res.ok) {
-          setLoadError(extractDetail(data, 'This review link is unavailable or has expired.'));
+          setLoadError(extractApiError(data, 'This review link is unavailable or has expired.'));
           setLoadState('error');
           return;
         }
@@ -227,7 +221,7 @@ function ReviewContent() {
       if (!res.ok) {
         setErrorNotice((prev) => ({
           ...prev,
-          [candidateId]: extractDetail(data, `Could not save feedback (HTTP ${res.status}).`),
+          [candidateId]: extractApiError(data, `Could not save feedback (HTTP ${res.status}).`),
         }));
         return;
       }
@@ -413,16 +407,20 @@ function ReviewContent() {
                           {cand.phone}
                         </span>
                       )}
-                      {cand.linkedin_url && (
-                        <a
-                          href={cand.linkedin_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-indigo-600 font-semibold hover:underline"
-                        >
-                          Profile <ExternalLink className="w-3 h-3" />
-                        </a>
-                      )}
+                      {(() => {
+                        const safeLinkedin = safeExternalHref(cand.linkedin_url);
+                        if (!safeLinkedin) return null;
+                        return (
+                          <a
+                            href={safeLinkedin}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-indigo-600 font-semibold hover:underline"
+                          >
+                            Profile <ExternalLink className="w-3 h-3" />
+                          </a>
+                        );
+                      })()}
                     </div>
                   </div>
 

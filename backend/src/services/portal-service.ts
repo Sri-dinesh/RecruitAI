@@ -23,6 +23,7 @@ import { HttpError } from '../types/errors.js';
 import { sendEmailDraft, type SendEmailDraftOptions } from '../tools/email-tool.js';
 import { parseDocument } from './document-parser.js';
 import {
+  computeResumeHash,
   createIngestionService,
   resolveFilenameAndExtension,
   type IngestionService,
@@ -513,7 +514,52 @@ export class PortalService {
     candidate.consent_version = '1.0';
     candidate.source = 'public_portal';
 
+    // Detect duplicate submission for this job before ingesting so double-clicks
+    // or re-uploads never burn an extra recruiter credit or send duplicate emails.
     const store = this.getStore();
+    const incomingHash = computeResumeHash(rawText);
+    const normalizedEmail = form.email.trim().toLowerCase();
+    let existingCandidateId: string | undefined;
+    let existingApplicationRef: string | undefined;
+    const ownerCandidates = await store.listCandidates(ownerUserId);
+    const matchedCandidate = ownerCandidates.find((row) => {
+      const meta = asJsonObject(row['metadata']);
+      if (incomingHash && meta['resume_hash'] === incomingHash) return true;
+      const rowEmail = typeof row['email'] === 'string' ? row['email'].trim().toLowerCase() : '';
+      return Boolean(rowEmail && rowEmail === normalizedEmail);
+    });
+    if (matchedCandidate && typeof matchedCandidate['id'] === 'string') {
+      const existingApp = await store.getApplicationForCandidate(
+        ownerUserId,
+        matchedCandidate['id'],
+        jobId,
+      );
+      if (existingApp) {
+        existingCandidateId = matchedCandidate['id'];
+        const reasoning = asJsonObject(existingApp['match_reasoning']);
+        const meta = asJsonObject(matchedCandidate['metadata']);
+        if (typeof reasoning['application_ref'] === 'string' && reasoning['application_ref']) {
+          existingApplicationRef = reasoning['application_ref'];
+        } else if (typeof meta['application_ref'] === 'string' && meta['application_ref']) {
+          existingApplicationRef = meta['application_ref'];
+        }
+      }
+    }
+
+    const roleLabel = portal.headline || jd.role || 'Open Position';
+    const companyName = jd.company_name || 'Hiring Team';
+
+    if (existingCandidateId) {
+      return {
+        status: 'received',
+        application_ref: existingApplicationRef ?? applicationRef,
+        role: roleLabel,
+        company_name: companyName,
+        submitted_at: submittedAt,
+        confirmation_email_sent: false,
+      };
+    }
+
     const sessionId = await store.findSessionIdForJob(ownerUserId, jobId);
     const ingestion = this.getIngestion();
     const ingested = await ingestion.ingestCandidateObject(
@@ -522,9 +568,20 @@ export class PortalService {
       sessionId ?? null,
     );
 
-    // Persist portal-specific fields (screening answers, LinkedIn URL, consent stamp).
+    // Persist portal-specific fields per job (so applying to Job B never wipes Job A's answers).
     try {
-      const savedRow = await store.getCandidate(ownerUserId, ingested.candidate_id);
+      const [savedRow, savedApp] = await Promise.all([
+        store.getCandidate(ownerUserId, ingested.candidate_id),
+        store.getApplicationForCandidate(ownerUserId, ingested.candidate_id, jobId),
+      ]);
+      if (savedApp && typeof savedApp['id'] === 'string') {
+        const reasoning = asJsonObject(savedApp['match_reasoning']);
+        reasoning['screening_answers'] = screeningAnswers;
+        reasoning['application_ref'] = applicationRef;
+        await store.updateApplication(ownerUserId, savedApp['id'], {
+          match_reasoning: reasoning,
+        });
+      }
       if (savedRow) {
         const meta = asJsonObject(savedRow['metadata']);
         meta['source'] = 'public_portal';
@@ -545,7 +602,6 @@ export class PortalService {
     }
 
     // Bill 1 screening credit to the job owner.
-    const roleLabel = portal.headline || jd.role || 'Open Position';
     try {
       await payment.consumeCredits(
         ownerUserId,
@@ -554,6 +610,17 @@ export class PortalService {
       );
     } catch (error) {
       if (error instanceof PaymentValidationError) {
+        // Concurrent request spent the last credit while ingesting; roll back the unpaid record.
+        try {
+          await store.deleteSessionCandidatesForCandidate(ingested.candidate_id);
+          await store.deleteApplicationsForCandidate(ownerUserId, ingested.candidate_id);
+          await store.deleteResumeChunksForCandidate(ownerUserId, ingested.candidate_id);
+          await store.deleteCandidate(ownerUserId, ingested.candidate_id);
+        } catch (cleanupError) {
+          logger.warn(
+            `[portal] Cleanup notice after credit race for ${ingested.candidate_id}: ${String(cleanupError)}`,
+          );
+        }
         throw new HttpError(
           503,
           'This position is temporarily paused for new submissions. Please check back shortly.',
@@ -564,7 +631,6 @@ export class PortalService {
 
     // Optional transactional confirmation email (0 extra credits, non-fatal).
     let confirmationEmailSent = false;
-    const companyName = jd.company_name || 'Hiring Team';
     if (portal.send_confirmation_email) {
       try {
         const draft = buildConfirmationEmailDraft(form.name, roleLabel, companyName, applicationRef);

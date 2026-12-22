@@ -20,6 +20,7 @@ import type { IngestionService } from '../services/ingestion-service.js';
 import type { PaymentService } from '../services/payment-service.js';
 import { createPortalService, type PortalService } from '../services/portal-service.js';
 import { HttpError } from '../types/errors.js';
+import { queryToken, routeParam } from './params.js';
 
 export interface PortalRouterOptions {
   readonly config?: AppConfig;
@@ -107,17 +108,6 @@ const publicResumeUpload: RequestHandler = (req, res, next) => {
   });
 };
 
-function param(value: string | string[] | undefined): string {
-  return Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
-}
-
-function queryToken(value: unknown): string | undefined {
-  if (typeof value === 'string' && value.trim()) {
-    return value.trim();
-  }
-  return undefined;
-}
-
 function resolveService(options: PortalRouterOptions): PortalService {
   return (
     options.portalService ??
@@ -144,7 +134,7 @@ export function createPortalManagementRouter(options: PortalRouterOptions = {}):
     options.auth ?? (options.config ? requireAuth({ config: options.config }) : requireAuth());
 
   router.get('/:session_id/portal', auth, async (req, res) => {
-    res.json(await service.getPortalConfig(getCurrentUserId(), param(req.params['session_id'])));
+    res.json(await service.getPortalConfig(getCurrentUserId(), routeParam(req.params['session_id'])));
   });
 
   router.put(
@@ -155,7 +145,7 @@ export function createPortalManagementRouter(options: PortalRouterOptions = {}):
       res.json(
         await service.updatePortalConfig(
           getCurrentUserId(),
-          param(req.params['session_id']),
+          routeParam(req.params['session_id']),
           req.body as PortalConfigUpdate,
         ),
       );
@@ -163,7 +153,7 @@ export function createPortalManagementRouter(options: PortalRouterOptions = {}):
   );
 
   router.post('/:session_id/portal/rotate-token', auth, async (req, res) => {
-    res.json(await service.rotatePortalToken(getCurrentUserId(), param(req.params['session_id'])));
+    res.json(await service.rotatePortalToken(getCurrentUserId(), routeParam(req.params['session_id'])));
   });
 
   return router;
@@ -182,13 +172,14 @@ export function createPublicPortalRouter(options: PortalRouterOptions = {}): Rou
   const applyRateLimit = createRateLimitMiddleware({
     enabled: true,
     windowMs: options.publicApplyWindowMs ?? 15 * 60 * 1000,
-    maxRequests: options.publicApplyMaxPerWindow ?? 5,
-    key: (req) => `portal_apply:${req.ip ?? req.socket.remoteAddress ?? 'unknown'}`,
+    maxRequests: options.publicApplyMaxPerWindow ?? 10,
+    key: (req) =>
+      `portal_apply:${routeParam(req.params['job_id'])}:${req.ip ?? req.socket.remoteAddress ?? 'unknown'}`,
     store: options.rateLimitStore ?? null,
   });
 
   router.get('/jobs/:job_id', async (req, res) => {
-    res.json(await service.getPublicJob(param(req.params['job_id']), queryToken(req.query['k'])));
+    res.json(await service.getPublicJob(routeParam(req.params['job_id']), queryToken(req.query['k'])));
   });
 
   router.post(
@@ -200,7 +191,7 @@ export function createPublicPortalRouter(options: PortalRouterOptions = {}): Rou
       const form = req.body as PublicApplicationForm;
       const uploaded = req.file as UploadedResumeFile | undefined;
       const result = await service.submitPublicApplication(
-        param(req.params['job_id']),
+        routeParam(req.params['job_id']),
         form,
         queryToken(req.query['k']),
         uploaded,

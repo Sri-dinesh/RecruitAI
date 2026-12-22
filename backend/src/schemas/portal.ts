@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { isSafeHttpUrl } from './common.js';
+
 /**
  * Shared schemas for the Public Job Application Portal (`/apply/[jobId]?k=token`).
  */
@@ -50,7 +52,14 @@ export const publicApplicationFormSchema = z.object({
   email: z.string().trim().email('Please provide a valid email address.').max(180),
   phone: z.string().trim().max(40).optional(),
   location: z.string().trim().max(120).optional(),
-  linkedin_url: z.string().trim().max(300).optional(),
+  linkedin_url: z
+    .string()
+    .trim()
+    .max(300)
+    .refine((v) => v === '' || isSafeHttpUrl(v), {
+      message: 'LinkedIn/portfolio URL must start with http:// or https://.',
+    })
+    .optional(),
   answers_json: z.string().max(16_000).optional(),
   consent: z.preprocess(
     (value) => {

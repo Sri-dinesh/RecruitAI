@@ -241,22 +241,15 @@ export default function OutreachPage() {
         throw new Error(errData.detail || `Email dispatch failed (${res.status})`);
       }
 
-      // Keep chat-anchored history for audit parity with mobile (fire-and-forget)
-      fetchWithAuth('/api/chat', {
-        method: 'POST',
-        body: JSON.stringify({
-          message: `Candidate outreach dispatched to ${activeCandidate.name} for role ${roleName}. Subject: "${subject}". Recipient: ${trimmedEmail}`,
-          session_id: activeSessionId || 'default',
-        }),
-      }).catch(() => {});
-
       // Update candidate status accordingly
       if (selectedTemplateId === 'offer') {
         await handleSetStatus(activeCandidate.candidate_id, activeCandidate.name, 'offered');
       } else if (selectedTemplateId === 'interview') {
         await handleSetStatus(activeCandidate.candidate_id, activeCandidate.name, 'shortlisted');
       } else if (selectedTemplateId === 'rejection') {
-        await handleSetStatus(activeCandidate.candidate_id, activeCandidate.name, 'rejected');
+        await handleSetStatus(activeCandidate.candidate_id, activeCandidate.name, 'rejected', {
+          reason: `Rejection email sent: ${subject}`,
+        });
       }
 
       const data = await res.json().catch(() => ({ status: 'sent' }));

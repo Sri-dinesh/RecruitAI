@@ -42,7 +42,9 @@ function errorMessage(error: unknown): string {
 }
 
 function csvCell(value: unknown): string {
-  const text = value === null || value === undefined ? '' : String(value);
+  const raw = value === null || value === undefined ? '' : String(value);
+  // Neutralize spreadsheet formula injection (CWE-1236) in Excel/Sheets exports.
+  const text = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
@@ -143,8 +145,24 @@ export class EvaluationService {
         });
       }
 
-      // 2. Update the existing application or create one with an explicit link.
-      const application = await store.getApplicationForCandidate(normUserId, normCandidateId);
+      // 2. Update the existing application for the target job (when known) or create one.
+      let targetJobId =
+        req.job_id !== null && req.job_id !== undefined && req.job_id
+          ? toUuidStr(req.job_id)
+          : null;
+      if (!targetJobId && req.session_id) {
+        const session = await store.getSession(normUserId, req.session_id);
+        const sessionJobId = session?.['job_id'];
+        if (typeof sessionJobId === 'string' && sessionJobId) {
+          targetJobId = sessionJobId;
+        }
+      }
+
+      const application = await store.getApplicationForCandidate(
+        normUserId,
+        normCandidateId,
+        targetJobId ?? undefined,
+      );
       if (application) {
         const applicationId = application['id'];
         const reasoning = asJsonObject(application['match_reasoning']);
@@ -156,31 +174,17 @@ export class EvaluationService {
         if (typeof applicationId === 'string') {
           await store.updateApplication(normUserId, applicationId, patch);
         }
-      } else {
-        let targetJobId =
-          req.job_id !== null && req.job_id !== undefined && req.job_id
-            ? toUuidStr(req.job_id)
-            : null;
-        if (!targetJobId && req.session_id) {
-          const session = await store.getSession(normUserId, req.session_id);
-          const sessionJobId = session?.['job_id'];
-          if (typeof sessionJobId === 'string' && sessionJobId) {
-            targetJobId = sessionJobId;
-          }
-        }
-
-        if (targetJobId) {
-          const status = req.status ?? (req.tech_score >= 4 ? 'shortlisted' : 'new');
-          await store.insertApplication({
-            id: randomUUID(),
-            jobId: targetJobId,
-            candidateId: normCandidateId,
-            userId: normUserId,
-            matchScore: (req.tech_score + req.comm_score) * 10,
-            matchReasoning: { rubric: rubricData },
-            status,
-          });
-        }
+      } else if (targetJobId) {
+        const status = req.status ?? (req.tech_score >= 4 ? 'shortlisted' : 'new');
+        await store.insertApplication({
+          id: randomUUID(),
+          jobId: targetJobId,
+          candidateId: normCandidateId,
+          userId: normUserId,
+          matchScore: (req.tech_score + req.comm_score) * 10,
+          matchReasoning: { rubric: rubricData },
+          status,
+        });
       }
     } catch (error) {
       logger.error(`[routes_evaluate] DB sync error for candidate rubric: ${errorMessage(error)}`);
@@ -308,6 +312,14 @@ export class EvaluationService {
         });
       }
 
+      let scopedJobId: string | null = null;
+      if (req.session_id) {
+        const session = await store.getSession(normUserId, req.session_id);
+        if (typeof session?.['job_id'] === 'string' && session['job_id']) {
+          scopedJobId = session['job_id'];
+        }
+      }
+
       const applications = await store.listApplications(normUserId);
       for (const application of applications) {
         const candidateId = application['candidate_id'];
@@ -317,14 +329,17 @@ export class EvaluationService {
         if (req.session_id && !evaluations.has(candidateId)) {
           continue;
         }
+        if (scopedJobId && application['job_id'] !== scopedJobId) {
+          continue;
+        }
         const reasoning = asJsonObject(application['match_reasoning']);
         const rubric = asJsonObject(reasoning['rubric']);
         const existing = evaluations.get(candidateId);
         if (existing) {
-          if (rubric['tech_score']) {
+          if (rubric['tech_score'] !== undefined && rubric['tech_score'] !== null) {
             existing['tech_score'] = rubric['tech_score'];
           }
-          if (rubric['comm_score']) {
+          if (rubric['comm_score'] !== undefined && rubric['comm_score'] !== null) {
             existing['comm_score'] = rubric['comm_score'];
           }
           if (rubric['notes']) {

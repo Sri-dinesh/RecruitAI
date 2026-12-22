@@ -279,11 +279,17 @@ export class PrivacyService {
     try {
       const store = this.getStore();
       const applications = await store.listApplications(userId);
-      const scores = applications
-        .map((application) => application['match_score'])
-        .filter((score): score is number | string => score !== null && score !== undefined)
-        .map((score) => Number(score))
-        .filter((score) => Number.isFinite(score));
+      const scoredApplications = applications
+        .map((application) => {
+          const rawScore = application['match_score'];
+          if (rawScore === null || rawScore === undefined) {
+            return null;
+          }
+          const score = Number(rawScore);
+          return Number.isFinite(score) ? { application, score } : null;
+        })
+        .filter((entry): entry is { application: DbRow; score: number } => entry !== null);
+      const scores = scoredApplications.map((entry) => entry.score);
 
       const totalCandidates = scores.length;
       const timestamp = isoSeconds(this.now());
@@ -321,7 +327,7 @@ export class PrivacyService {
         }
       }
 
-      const shortlistedCount = applications.filter((application) =>
+      const shortlistedCount = scoredApplications.filter(({ application }) =>
         ['shortlisted', 'offered'].includes(String(application['status'] ?? '')),
       ).length;
       const selectionRate = pythonRound(shortlistedCount / totalCandidates, 4);

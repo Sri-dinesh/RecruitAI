@@ -118,13 +118,14 @@ const LEAD_KEYWORDS = [
   'guided',
 ] as const;
 
-/** Remove experience prefixes and punctuation from a requirement. */
+/** Remove experience prefixes and punctuation noise, preserving dots in tech names (.NET, Node.js). */
 export function cleanSkillString(skill: string): string {
   return skill
     .trim()
     .replace(SKILL_PREFIX_PATTERN, '')
     .trim()
-    .replace(/[()[\].,:;]/g, ' ')
+    .replace(/\.(?![a-z])/gi, ' ')
+    .replace(/[()[\],:;]/g, ' ')
     .trim();
 }
 
@@ -156,6 +157,11 @@ export function splitCompositeSkills(skillText: string): string[] {
   return results.length > 0 ? results : cleaned ? [cleaned] : [];
 }
 
+/** Boundary regex safe for punctuation-heavy skills like C++, C#, .NET, and Node.js. */
+function skillBoundaryRegex(term: string, flags = ''): RegExp {
+  return new RegExp(`(?<![a-z0-9])${escapeRegExp(term)}(?![a-z0-9])`, flags);
+}
+
 function isSingleSkillMatched(
   token: string,
   candidateSkillsNormalized: ReadonlySet<string>,
@@ -175,12 +181,25 @@ function isSingleSkillMatched(
     return true;
   }
 
-  const searchTerms = [normalized];
+  const rawTokenLower = token.trim().toLowerCase();
+  const rawSynonym = SYNONYM_MAP[rawTokenLower];
+  if (rawSynonym && candidateSkillsNormalized.has(rawSynonym)) {
+    return true;
+  }
+
+  const searchTerms = rawTokenLower.includes('.') ? [rawTokenLower] : [normalized];
+  if (rawTokenLower.length >= 2 && !searchTerms.includes(rawTokenLower)) {
+    searchTerms.push(rawTokenLower);
+  }
   if (synonym && !searchTerms.includes(synonym)) {
     searchTerms.push(synonym);
   }
+  if (rawSynonym && !searchTerms.includes(rawSynonym)) {
+    searchTerms.push(rawSynonym);
+  }
+  const canonicalTarget = rawSynonym ?? synonym ?? normalized;
   for (const [key, value] of Object.entries(SYNONYM_MAP)) {
-    if (value === normalized && !searchTerms.includes(key)) {
+    if ((value === normalized || value === canonicalTarget) && !searchTerms.includes(key)) {
       searchTerms.push(key);
     }
   }
@@ -189,7 +208,7 @@ function isSingleSkillMatched(
     if (term.length < 2) {
       continue;
     }
-    const pattern = new RegExp(`\\b${escapeRegExp(term)}\\b`);
+    const pattern = skillBoundaryRegex(term);
     if (pattern.test(textLower)) {
       return true;
     }
@@ -315,8 +334,8 @@ export function calculate5PillarScore(
   }
 
   // 2. Experience alignment (base 25 max).
-  const targetExperience = Math.max(Number(jd.experience_years ?? 0), 1.0);
-  const candidateExperience = Number(candidate.experience_years ?? 0);
+  const targetExperience = Math.max(Number(jd.experience_years ?? 0) || 0, 1.0);
+  const candidateExperience = Math.max(0, Number(candidate.experience_years ?? 0) || 0);
   let experienceBase: number;
   if (candidateExperience >= targetExperience) {
     experienceBase = 25.0;
@@ -521,14 +540,16 @@ export function extractSkillEvidence(
     if (rawTrimmed.length >= 2) {
       candidates.add(rawTrimmed);
     }
-    if (normalized.length >= 2) {
-      candidates.add(normalized);
-      const synonym = SYNONYM_MAP[normalized];
+    const rawSynonym = SYNONYM_MAP[rawTrimmed];
+    const lookupKey = rawTrimmed.includes('.') ? (rawSynonym ?? rawTrimmed) : normalized;
+    if (lookupKey.length >= 2) {
+      candidates.add(lookupKey);
+      const synonym = SYNONYM_MAP[lookupKey];
       if (synonym && synonym.length >= 2) {
         candidates.add(synonym);
       }
       for (const [key, value] of Object.entries(SYNONYM_MAP)) {
-        if (value === normalized && key.length >= 2) {
+        if (value === lookupKey && key.length >= 2) {
           candidates.add(key);
         }
       }
@@ -542,7 +563,7 @@ export function extractSkillEvidence(
       if (found >= maxPerSkill) {
         break;
       }
-      const pattern = new RegExp(`\\b${escapeRegExp(term)}\\b`, 'gi');
+      const pattern = skillBoundaryRegex(term, 'gi');
       let match: RegExpExecArray | null;
       while ((match = pattern.exec(normalizedSource)) !== null && found < maxPerSkill) {
         const start = match.index;

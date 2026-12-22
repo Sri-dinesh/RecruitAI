@@ -15,7 +15,7 @@ import type {
   ScorecardDecision,
   ScorecardRatings,
 } from '@/context/RecruitmentContext';
-import { fetchWithAuth } from '@/lib/apiClient';
+import { extractApiError, fetchWithAuth } from '@/lib/apiClient';
 
 interface ScorecardModalProps {
   isOpen: boolean;
@@ -76,14 +76,6 @@ const DEFAULT_RATINGS: ScorecardRatings = {
 
 function decisionBadge(decision: ScorecardDecision) {
   return DECISIONS.find((d) => d.value === decision) ?? DECISIONS[1]!;
-}
-
-function extractDetail(data: unknown, fallback: string): string {
-  if (data && typeof data === 'object' && 'detail' in data) {
-    const detail = (data as { detail?: unknown }).detail;
-    if (typeof detail === 'string') return detail;
-  }
-  return fallback;
 }
 
 export default function ScorecardModal({
@@ -167,7 +159,7 @@ export default function ScorecardModal({
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(extractDetail(data, `Could not save scorecard (HTTP ${res.status})`));
+        throw new Error(extractApiError(data, `Could not save scorecard (HTTP ${res.status})`));
       }
       setScorecards(Array.isArray(data.scorecards) ? (data.scorecards as InterviewScorecard[]) : []);
       setCalibration((data.calibration ?? null) as ScorecardCalibrationSummary | null);
@@ -192,7 +184,7 @@ export default function ScorecardModal({
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(extractDetail(data, `Could not delete scorecard (HTTP ${res.status})`));
+        throw new Error(extractApiError(data, `Could not delete scorecard (HTTP ${res.status})`));
       }
       setScorecards(Array.isArray(data.scorecards) ? (data.scorecards as InterviewScorecard[]) : []);
       setCalibration((data.calibration ?? null) as ScorecardCalibrationSummary | null);

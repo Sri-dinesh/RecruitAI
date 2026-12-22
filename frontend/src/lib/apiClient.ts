@@ -2,6 +2,21 @@ import { createSupabaseClient } from '@/lib/supabaseClient';
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || '';
 
+/**
+ * Canonical error-message extractor for FastAPI/Express `{ detail }` payloads.
+ */
+export function extractApiError(data: unknown, fallback: string): string {
+  if (data && typeof data === 'object' && 'detail' in data) {
+    const detail = (data as { detail?: unknown }).detail;
+    if (typeof detail === 'string' && detail.trim()) return detail;
+    if (detail && typeof detail === 'object' && 'message' in detail) {
+      const msg = (detail as { message?: unknown }).message;
+      if (typeof msg === 'string' && msg.trim()) return msg;
+    }
+  }
+  return fallback;
+}
+
 export interface FetchWithAuthOptions extends RequestInit {
   timeoutMs?: number;
 }
@@ -18,7 +33,7 @@ export async function fetchWithAuth(
   path: string,
   options: FetchWithAuthOptions & { retries?: number; retryDelayMs?: number; _isRetryAfterRefresh?: boolean } = {}
 ): Promise<Response> {
-  const { timeoutMs = 60000, retries = 2, retryDelayMs = 400, signal: externalSignal, _isRetryAfterRefresh, ...fetchOptions } = options as any;
+  const { timeoutMs = 60000, retries = 2, retryDelayMs = 400, signal: externalSignal, _isRetryAfterRefresh, ...fetchOptions } = options;
   const headers = new Headers(fetchOptions.headers || {});
 
   // Preserve multipart boundary — only set JSON if body isn't FormData and no explicit type
@@ -54,7 +69,7 @@ export async function fetchWithAuth(
         try {
           const { data: refreshed } = await supabase.auth.refreshSession();
           if (refreshed.session?.access_token) {
-            return fetchWithAuth(path, { ...(options as any), _isRetryAfterRefresh: true } as any);
+            return fetchWithAuth(path, { ...options, _isRetryAfterRefresh: true });
           }
         } catch {}
       }
@@ -67,9 +82,10 @@ export async function fetchWithAuth(
       }
 
       return res;
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (timer) clearTimeout(timer);
-      const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+      const errName = err instanceof Error ? err.name : '';
+      const isTimeout = errName === 'TimeoutError' || errName === 'AbortError';
       if (isTimeout) throw err;
       if (attempt < retries) {
         const delay = retryDelayMs * Math.pow(2, attempt);

@@ -11,7 +11,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import type { JobDescription } from '@/context/RecruitmentContext';
-import { fetchWithAuth } from '@/lib/apiClient';
+import { extractApiError, fetchWithAuth } from '@/lib/apiClient';
 
 interface SkillSupplyMetric {
   skill: string;
@@ -81,14 +81,6 @@ interface JdRealityCheckPanelProps {
   onUpdated: () => Promise<void>;
 }
 
-function extractDetail(data: unknown, fallback: string): string {
-  if (data && typeof data === 'object' && 'detail' in data) {
-    const detail = (data as { detail?: unknown }).detail;
-    if (typeof detail === 'string') return detail;
-  }
-  return fallback;
-}
-
 export default function JdRealityCheckPanel({
   activeSessionId,
   jd,
@@ -139,7 +131,7 @@ export default function JdRealityCheckPanel({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(extractDetail(data, `Adjustment failed (HTTP ${res.status})`));
+        throw new Error(extractApiError(data, `Adjustment failed (HTTP ${res.status})`));
       }
       if (data.reality_check) {
         setReport(data.reality_check as RealityCheckReport);

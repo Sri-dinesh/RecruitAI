@@ -241,7 +241,12 @@ export class ReviewService {
       created_by: userId,
     };
 
-    const nextLinks = [newLink, ...links].slice(0, MAX_REVIEW_LINKS_PER_JOB);
+    const activeExisting = links.filter((l) => linkStatus(l, nowMs) === 'active');
+    const inactiveExisting = links.filter((l) => linkStatus(l, nowMs) !== 'active');
+    const nextLinks = [newLink, ...activeExisting, ...inactiveExisting].slice(
+      0,
+      MAX_REVIEW_LINKS_PER_JOB,
+    );
     await store.updateJobStructured(userId, jobId, {
       ...jdRaw,
       review_links: nextLinks,
@@ -373,7 +378,11 @@ export class ReviewService {
           };
         });
 
-      const rawAnswers = Array.isArray(meta['screening_answers']) ? meta['screening_answers'] : [];
+      const rawAnswers = Array.isArray(reasoning['screening_answers'])
+        ? reasoning['screening_answers']
+        : Array.isArray(meta['screening_answers'])
+          ? meta['screening_answers']
+          : [];
       const screeningAnswers = rawAnswers
         .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
         .map((item) => {

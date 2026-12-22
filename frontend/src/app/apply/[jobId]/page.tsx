@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { extractApiError } from '@/lib/apiClient';
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || '';
 
@@ -52,18 +53,6 @@ interface ApplicationReceipt {
   company_name: string;
   submitted_at: string;
   confirmation_email_sent: boolean;
-}
-
-function extractDetail(data: unknown, fallback: string): string {
-  if (data && typeof data === 'object' && 'detail' in data) {
-    const detail = (data as { detail?: unknown }).detail;
-    if (typeof detail === 'string') return detail;
-    if (detail && typeof detail === 'object' && 'message' in detail) {
-      const msg = (detail as { message?: unknown }).message;
-      if (typeof msg === 'string') return msg;
-    }
-  }
-  return fallback;
 }
 
 function PublicApplyContent() {
@@ -103,7 +92,7 @@ function PublicApplyContent() {
         if (cancelled) return;
         if (!res.ok) {
           setLoadError(
-            extractDetail(data, 'This application link is unavailable or has expired.'),
+            extractApiError(data, 'This application link is unavailable or has expired.'),
           );
           setLoadState('error');
           return;
@@ -165,7 +154,7 @@ function PublicApplyContent() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setSubmitError(
-          extractDetail(data, `Submission failed (HTTP ${res.status}). Please try again.`),
+          extractApiError(data, `Submission failed (HTTP ${res.status}). Please try again.`),
         );
         return;
       }

@@ -14,6 +14,7 @@ import {
   type SubmitHmFeedbackInput,
 } from '../schemas/review.js';
 import { createReviewService, type ReviewService } from '../services/review-service.js';
+import { queryToken, routeParam } from './params.js';
 
 export interface ReviewRouterOptions {
   readonly config?: AppConfig;
@@ -23,14 +24,6 @@ export interface ReviewRouterOptions {
   readonly feedbackMaxPerWindow?: number;
   readonly feedbackWindowMs?: number;
   readonly auth?: RequestHandler;
-}
-
-function param(value: string | string[] | undefined): string {
-  return Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
-}
-
-function queryToken(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
 function resolveService(options: ReviewRouterOptions): ReviewService {
@@ -57,7 +50,7 @@ export function createReviewManagementRouter(options: ReviewRouterOptions = {}):
     options.auth ?? (options.config ? requireAuth({ config: options.config }) : requireAuth());
 
   router.get('/:session_id/review-links', auth, async (req, res) => {
-    res.json(await service.listReviewLinks(getCurrentUserId(), param(req.params['session_id'])));
+    res.json(await service.listReviewLinks(getCurrentUserId(), routeParam(req.params['session_id'])));
   });
 
   router.post(
@@ -67,7 +60,7 @@ export function createReviewManagementRouter(options: ReviewRouterOptions = {}):
     async (req, res) => {
       const created = await service.createReviewLink(
         getCurrentUserId(),
-        param(req.params['session_id']),
+        routeParam(req.params['session_id']),
         req.body as CreateReviewLinkInput,
       );
       res.status(201).json(created);
@@ -78,8 +71,8 @@ export function createReviewManagementRouter(options: ReviewRouterOptions = {}):
     res.json(
       await service.revokeReviewLink(
         getCurrentUserId(),
-        param(req.params['session_id']),
-        param(req.params['link_id']),
+        routeParam(req.params['session_id']),
+        routeParam(req.params['link_id']),
       ),
     );
   });
@@ -106,7 +99,7 @@ export function createPublicReviewRouter(options: ReviewRouterOptions = {}): Rou
   });
 
   router.get('/review/:job_id', async (req, res) => {
-    res.json(await service.getPublicReview(param(req.params['job_id']), queryToken(req.query['k'])));
+    res.json(await service.getPublicReview(routeParam(req.params['job_id']), queryToken(req.query['k'])));
   });
 
   router.post(
@@ -116,7 +109,7 @@ export function createPublicReviewRouter(options: ReviewRouterOptions = {}): Rou
     async (req, res) => {
       res.json(
         await service.submitFeedback(
-          param(req.params['job_id']),
+          routeParam(req.params['job_id']),
           req.body as SubmitHmFeedbackInput,
         ),
       );

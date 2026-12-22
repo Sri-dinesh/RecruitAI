@@ -12,7 +12,7 @@ import {
   Save,
   Users,
 } from 'lucide-react';
-import { fetchWithAuth } from '@/lib/apiClient';
+import { extractApiError, fetchWithAuth } from '@/lib/apiClient';
 
 interface ScreeningQuestion {
   id: string;
@@ -42,14 +42,6 @@ interface PublicPortalPanelProps {
 
 function makeQuestionId(): string {
   return `q_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-}
-
-function extractDetail(data: unknown, fallback: string): string {
-  if (data && typeof data === 'object' && 'detail' in data) {
-    const detail = (data as { detail?: unknown }).detail;
-    if (typeof detail === 'string') return detail;
-  }
-  return fallback;
 }
 
 export default function PublicPortalPanel({ activeSessionId, role }: PublicPortalPanelProps) {
@@ -118,7 +110,7 @@ export default function PublicPortalPanel({ activeSessionId, role }: PublicPorta
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(extractDetail(data, `Could not save portal settings (HTTP ${res.status})`));
+        throw new Error(extractApiError(data, `Could not save portal settings (HTTP ${res.status})`));
       }
       hydrate(data as PortalApiResponse);
       setFeedback({
@@ -147,7 +139,7 @@ export default function PublicPortalPanel({ activeSessionId, role }: PublicPorta
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(extractDetail(data, `Could not rotate link (HTTP ${res.status})`));
+        throw new Error(extractApiError(data, `Could not rotate link (HTTP ${res.status})`));
       }
       hydrate(data as PortalApiResponse);
       setFeedback({

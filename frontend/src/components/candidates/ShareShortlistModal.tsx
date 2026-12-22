@@ -15,7 +15,7 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import type { Candidate } from '@/context/RecruitmentContext';
-import { fetchWithAuth } from '@/lib/apiClient';
+import { extractApiError, fetchWithAuth } from '@/lib/apiClient';
 
 interface ReviewLinkSummary {
   id: string;
@@ -39,14 +39,6 @@ interface ShareShortlistModalProps {
   candidates: Candidate[];
   initialSelectedIds: string[];
   maskName: (name: string, candidateId?: string) => string;
-}
-
-function extractDetail(data: unknown, fallback: string): string {
-  if (data && typeof data === 'object' && 'detail' in data) {
-    const detail = (data as { detail?: unknown }).detail;
-    if (typeof detail === 'string') return detail;
-  }
-  return fallback;
 }
 
 export default function ShareShortlistModal({
@@ -150,7 +142,7 @@ export default function ShareShortlistModal({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(extractDetail(data, `Could not create review link (HTTP ${res.status})`));
+        throw new Error(extractApiError(data, `Could not create review link (HTTP ${res.status})`));
       }
       const path = typeof data.review_path === 'string' ? data.review_path : '';
       const fullUrl =
@@ -175,7 +167,7 @@ export default function ShareShortlistModal({
       );
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(extractDetail(data, `Failed to revoke link (HTTP ${res.status})`));
+        throw new Error(extractApiError(data, `Failed to revoke link (HTTP ${res.status})`));
       }
       await loadLinks();
     } catch (err: unknown) {
