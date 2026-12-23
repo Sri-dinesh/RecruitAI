@@ -15,7 +15,7 @@ import type { WorkspaceQueryStore } from '../src/db/workspace-query-store.js';
 import { requireAuth } from '../src/middleware/auth.js';
 import { errorHandler } from '../src/middleware/error-handler.js';
 import { createRequestIdMiddleware, resolveRequestId } from '../src/middleware/request-id.js';
-import { resolveAuthMode } from '../src/routes/health.js';
+import { createReadinessRouter, resolveAuthMode } from '../src/routes/health.js';
 import { createLogger } from '../src/telemetry/logger.js';
 import { HttpError } from '../src/types/errors.js';
 import { USER_ID } from './phase15-helpers.js';
@@ -273,5 +273,92 @@ describe('authenticated readiness', () => {
       local_auth_enabled: false,
     });
     assert.equal(JSON.stringify(resolveAuthMode(jwt)).includes('test-secret'), false);
+  });
+
+  it('includes all service diagnostics on /api/health/ready without leaking secrets', async () => {
+    const config = loadConfig({
+      USE_LOCAL_AUTH: 'true',
+      GEMINI_API_KEY: 'gemini-secret-xyz',
+      TAVILY_API_KEY: 'tavily-secret-xyz',
+      SUPABASE_URL: 'https://proj.supabase.co',
+      SUPABASE_ANON_KEY: 'anon-secret-xyz',
+      SUPABASE_SERVICE_ROLE_KEY: 'service-secret-xyz',
+      SMTP_SERVER: 'smtp.example.com',
+      SMTP_USERNAME: 'mailer@example.com',
+      SMTP_PASSWORD: 'smtp-secret-password',
+      RAZORPAY_KEY_ID: 'rzp_live_123',
+      RAZORPAY_KEY_SECRET: 'rzp-secret-xyz',
+      RAZORPAY_WEBHOOK_SECRET: 'wh-secret-xyz',
+    });
+    const app = express();
+    app.use(
+      createReadinessRouter({
+        config,
+        queryStore: readinessStore('postgresql'),
+        auth: (_req, _res, next) => next(),
+        frontendUrl: 'https://app.example.com',
+        fetchImpl: async () => new Response(JSON.stringify({ status: 'healthy' }), { status: 200 }),
+      }),
+    );
+
+    const response = await request(app).get('/api/health/ready').expect(200);
+    const { services } = response.body;
+    assert.equal(response.body.status, 'healthy');
+    assert.equal(services.backend.status, 'healthy');
+    assert.equal(services.backend.draining, false);
+    assert.equal(services.database.status, 'healthy');
+    assert.deepEqual(services.redis, {
+      status: 'not_configured',
+      configured: false,
+      mode: 'in_memory',
+    });
+    assert.equal(services.llm.status, 'configured');
+    assert.equal(services.auth.mode, 'local_dev');
+    assert.deepEqual(services.supabase, {
+      status: 'configured',
+      auth_configured: true,
+      storage_configured: true,
+    });
+    assert.deepEqual(services.tavily, { status: 'configured' });
+    assert.deepEqual(services.smtp, { status: 'configured', mode: 'smtp' });
+    assert.deepEqual(services.razorpay, { status: 'configured', webhook_configured: true });
+    assert.equal(typeof services.workers.enabled, 'boolean');
+    assert.equal(services.frontend.status, 'healthy');
+    assert.equal(services.frontend.status_code, 200);
+
+    const raw = JSON.stringify(response.body);
+    for (const secret of [
+      'gemini-secret-xyz',
+      'tavily-secret-xyz',
+      'anon-secret-xyz',
+      'service-secret-xyz',
+      'smtp-secret-password',
+      'rzp-secret-xyz',
+      'wh-secret-xyz',
+    ]) {
+      assert.equal(raw.includes(secret), false, `secret leaked in readiness response: ${secret}`);
+    }
+  });
+
+  it('keeps backend readiness 200 when frontend probe fails and redacts the error', async () => {
+    const config = loadConfig({ USE_LOCAL_AUTH: 'true', GEMINI_API_KEY: 'gemini-ok' });
+    const app = express();
+    app.use(
+      createReadinessRouter({
+        config,
+        queryStore: readinessStore('postgresql'),
+        auth: (_req, _res, next) => next(),
+        frontendUrl: 'https://frontend.internal',
+        fetchImpl: async () => {
+          throw new Error('connect ECONNREFUSED internal-token-leak');
+        },
+      }),
+    );
+
+    const response = await request(app).get('/api/health/ready').expect(200);
+    assert.equal(response.body.status, 'healthy');
+    assert.equal(response.body.services.frontend.status, 'unhealthy');
+    assert.equal(response.body.services.frontend.error_type, 'Error');
+    assert.equal(JSON.stringify(response.body).includes('internal-token-leak'), false);
   });
 });
