@@ -339,7 +339,25 @@ export default function AnalyticsPage() {
       if (!summary) {
         // Fallback: keep existing client aggregation path — fetch sessions as before
         const sessRes = await fetchWithAuth('/api/sessions');
-        if (!sessRes.ok) throw new Error('Failed to fetch sessions');
+        if (!sessRes.ok) {
+          setAnalytics({
+            totalCandidates: 0,
+            totalJobs: 0,
+            totalShortlisted: 0,
+            totalInterviews: 0,
+            avgMatchScore: null,
+            screeningRate: null,
+            interviewRate: null,
+            totalSessions: 0,
+            skillDemand: [],
+            pipeline: [],
+            sessionActivity: [],
+            recentCandidates: [],
+            upcomingInterviews: [],
+          });
+          setLastUpdated(new Date());
+          return;
+        }
         const sessions: SessionSummary[] = await sessRes.json();
         const recentSessions = sessions.slice(0, 20);
         const details: SessionDetail[] = await Promise.all(

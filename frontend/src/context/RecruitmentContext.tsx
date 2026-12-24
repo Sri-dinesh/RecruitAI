@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
 import { fetchWithAuth, downloadPdfReport } from '@/lib/apiClient';
@@ -604,9 +604,11 @@ export function RecruitmentProvider({ children }: { children: React.ReactNode })
     return null;
   }, [queryClient, selectActiveSession]);
 
+  const autoCreateAttemptedRef = useRef(false);
+
   // Automatic session resolution on initial sessions query completion
   useEffect(() => {
-    if (sessionsQuery.isLoading) return;
+    if (sessionsQuery.isLoading || sessionsQuery.isError || !sessionsQuery.isSuccess) return;
 
     if (activeSessionId) {
       // If current active session is not in sessions list, fall back
@@ -621,11 +623,21 @@ export function RecruitmentProvider({ children }: { children: React.ReactNode })
       selectActiveSession(storedId);
     } else if (sessions.length > 0) {
       selectActiveSession(sessions[0].id);
-    } else if (!isMutating) {
-      // Auto-create initial default session if workspace has none
+    } else if (!isMutating && !autoCreateAttemptedRef.current) {
+      // Auto-create initial default session at most once if workspace has none
+      autoCreateAttemptedRef.current = true;
       createSession();
     }
-  }, [sessionsQuery.isLoading, sessions, activeSessionId, isMutating, selectActiveSession, createSession]);
+  }, [
+    sessionsQuery.isLoading,
+    sessionsQuery.isError,
+    sessionsQuery.isSuccess,
+    sessions,
+    activeSessionId,
+    isMutating,
+    selectActiveSession,
+    createSession,
+  ]);
 
   // Delete session
   const deleteSession = useCallback(async (sessionId: string) => {

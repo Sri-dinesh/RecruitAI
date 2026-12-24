@@ -227,10 +227,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   const logout = async () => {
-    await supabase.auth.signOut();
-    setSession(null);
-    setUser(null);
-    setProfile(null);
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // Clear local session even if remote sign-out fails (e.g. expired/invalid token).
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+    } finally {
+      setSession(null);
+      setUser(null);
+      setProfile(null);
+    }
   };
 
   return (
