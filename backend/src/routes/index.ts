@@ -28,16 +28,10 @@ import { createInterviewsRouter } from './interviews.js';
 import { createJdInsightsRouter } from './jd-insights.js';
 import { createMetricsRouter } from './metrics.js';
 import { createPaymentsRouter } from './payments.js';
-import {
-  createPortalManagementRouter,
-  createPublicPortalRouter,
-} from './portal.js';
+import { createPortalManagementRouter, createPublicPortalRouter } from './portal.js';
 import { createPrivacyRouter } from './privacy.js';
 import { createReportsRouter } from './reports.js';
-import {
-  createPublicReviewRouter,
-  createReviewManagementRouter,
-} from './review.js';
+import { createPublicReviewRouter, createReviewManagementRouter } from './review.js';
 import { createRubricRouter } from './rubric.js';
 import { createSessionsRouter } from './sessions.js';
 import { createUsersRouter } from './users.js';
@@ -180,7 +174,9 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
     createPublicPortalRouter({
       ...(options.config === undefined ? {} : { config: options.config }),
       ...storeOptions,
-      ...(options.ingestionService === undefined ? {} : { ingestionService: options.ingestionService }),
+      ...(options.ingestionService === undefined
+        ? {}
+        : { ingestionService: options.ingestionService }),
       ...(options.paymentService === undefined ? {} : { paymentService: options.paymentService }),
       ...(options.portalService === undefined ? {} : { portalService: options.portalService }),
       rateLimitStore: options.rateLimitStore ?? null,
@@ -210,7 +206,9 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
       ...(options.config === undefined ? {} : { config: options.config }),
       auth: authed,
       ...storeOptions,
-      ...(options.ingestionService === undefined ? {} : { ingestionService: options.ingestionService }),
+      ...(options.ingestionService === undefined
+        ? {}
+        : { ingestionService: options.ingestionService }),
       ...(options.paymentService === undefined ? {} : { paymentService: options.paymentService }),
       ...(options.portalService === undefined ? {} : { portalService: options.portalService }),
     }),

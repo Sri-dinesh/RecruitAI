@@ -15,10 +15,7 @@ import { embedTexts, type EmbeddingOptions } from '../rag/embeddings.js';
 import { getSharedRedisStore } from '../redis/client.js';
 import type { Candidate } from '../schemas/candidate.js';
 import { jobDescriptionSchema, type JobDescription } from '../schemas/jd.js';
-import {
-  parseStoredKnockoutRules,
-  parseStoredRubricWeights,
-} from '../schemas/rubric.js';
+import { parseStoredKnockoutRules, parseStoredRubricWeights } from '../schemas/rubric.js';
 import { createLogger } from '../telemetry/logger.js';
 import { parseDocument } from './document-parser.js';
 import { parseStructuredJd } from './jd-parser.js';

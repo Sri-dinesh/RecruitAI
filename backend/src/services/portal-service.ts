@@ -142,10 +142,7 @@ function validateAndFormatAnswers(
   return answers;
 }
 
-function buildFallbackCandidate(
-  form: PublicApplicationForm,
-  rawText: string,
-): Candidate {
+function buildFallbackCandidate(form: PublicApplicationForm, rawText: string): Candidate {
   return {
     candidate_id: '',
     name: form.name,
@@ -228,16 +225,19 @@ export class PortalService {
   }
 
   private getPayment(): Pick<PaymentService, 'getUserCredits' | 'consumeCredits'> {
-    this.payment ??= createPaymentService(
-      this.config === undefined ? {} : { config: this.config },
-    );
+    this.payment ??= createPaymentService(this.config === undefined ? {} : { config: this.config });
     return this.payment;
   }
 
   private async resolveOwnedSessionJob(
     userId: string,
     sessionId: string,
-  ): Promise<{ jobId: string; jdRaw: Record<string, unknown>; role: string; portal: StoredPortalConfig }> {
+  ): Promise<{
+    jobId: string;
+    jdRaw: Record<string, unknown>;
+    role: string;
+    portal: StoredPortalConfig;
+  }> {
     const store = this.getStore();
     const session = await store.getSession(userId, sessionId);
     if (!session) {
@@ -633,7 +633,12 @@ export class PortalService {
     let confirmationEmailSent = false;
     if (portal.send_confirmation_email) {
       try {
-        const draft = buildConfirmationEmailDraft(form.name, roleLabel, companyName, applicationRef);
+        const draft = buildConfirmationEmailDraft(
+          form.name,
+          roleLabel,
+          companyName,
+          applicationRef,
+        );
         const result = await this.sendEmailImpl(
           draft,
           form.email,

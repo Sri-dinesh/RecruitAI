@@ -2,10 +2,7 @@ import { z } from 'zod';
 
 import { getConfig, type AppConfig } from '../config/index.js';
 import { callLlm } from '../llm/router.js';
-import {
-  interviewPrepKitSchema,
-  type InterviewPrepKit,
-} from '../schemas/interviews.js';
+import { interviewPrepKitSchema, type InterviewPrepKit } from '../schemas/interviews.js';
 import { createLogger } from '../telemetry/logger.js';
 
 const logger = createLogger('recruitai.interview_prep');
@@ -106,7 +103,9 @@ export function buildFallbackPrepKit(input: GeneratePrepKitInput): InterviewPrep
     focusAreas.push(`Verify production depth in ${candidate.matchedSkills.slice(0, 3).join(', ')}`);
   }
   if (candidate.gaps.length > 0) {
-    focusAreas.push(`Assess ramp-up risk on missing skills: ${candidate.gaps.slice(0, 3).join(', ')}`);
+    focusAreas.push(
+      `Assess ramp-up risk on missing skills: ${candidate.gaps.slice(0, 3).join(', ')}`,
+    );
   }
   if (candidate.redFlags.length > 0) {
     focusAreas.push(`Clarify risk signal: ${candidate.redFlags[0]}`);
@@ -126,8 +125,10 @@ export function buildFallbackPrepKit(input: GeneratePrepKitInput): InterviewPrep
       category: 'technical',
       question: `Walk through the most complex system or feature you built using ${primarySkill}. What architectural trade-offs did you make under real production constraints?`,
       rationale: `Validates real-world ownership vs. surface familiarity with ${primarySkill}.`,
-      strong_signal: 'Explains concrete constraints, latency/cost/reliability trade-offs, and measurable outcomes.',
-      weak_signal: 'Describes only high-level buzzwords or cannot explain why alternatives were rejected.',
+      strong_signal:
+        'Explains concrete constraints, latency/cost/reliability trade-offs, and measurable outcomes.',
+      weak_signal:
+        'Describes only high-level buzzwords or cannot explain why alternatives were rejected.',
     });
   }
 
@@ -137,7 +138,8 @@ export function buildFallbackPrepKit(input: GeneratePrepKitInput): InterviewPrep
       category: 'technical',
       question: `How have you tested, debugged, or scaled ${secondarySkill} in production? Share a failure or incident you personally resolved.`,
       rationale: `Tests operational maturity and debugging rigor with ${secondarySkill}.`,
-      strong_signal: 'Details root-cause diagnosis, observability signals, and long-term prevention.',
+      strong_signal:
+        'Details root-cause diagnosis, observability signals, and long-term prevention.',
       weak_signal: 'Blames external teams or lacks concrete debugging methodology.',
     });
   }
@@ -147,7 +149,8 @@ export function buildFallbackPrepKit(input: GeneratePrepKitInput): InterviewPrep
       category: 'gap_probe',
       question: `The ${role} role relies heavily on ${gap}, which isn't prominent on your resume. What adjacent tools have you used, and how would you approach ramping up in your first 30 days?`,
       rationale: `Directly probes identified skill gap: ${gap}.`,
-      strong_signal: 'Maps transferable fundamentals accurately and outlines a realistic learning plan.',
+      strong_signal:
+        'Maps transferable fundamentals accurately and outlines a realistic learning plan.',
       weak_signal: 'Claims expertise without specifics or shows unfamiliarity with core concepts.',
     });
   }

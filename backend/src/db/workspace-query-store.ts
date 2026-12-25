@@ -961,7 +961,8 @@ export function createDrizzleWorkspaceQueryStore(
     async updateInterview(userId, interviewId, patch) {
       const drizzlePatch: Record<string, unknown> = { updatedAt: new Date() };
       if (patch.scheduledAt !== undefined) drizzlePatch['scheduledAt'] = patch.scheduledAt;
-      if (patch.durationMinutes !== undefined) drizzlePatch['durationMinutes'] = patch.durationMinutes;
+      if (patch.durationMinutes !== undefined)
+        drizzlePatch['durationMinutes'] = patch.durationMinutes;
       if (patch.mode !== undefined) drizzlePatch['mode'] = patch.mode;
       if (patch.meetingLink !== undefined) drizzlePatch['meetingLink'] = patch.meetingLink;
       if (patch.status !== undefined) drizzlePatch['status'] = patch.status;

@@ -114,7 +114,9 @@ function resolveService(options: PortalRouterOptions): PortalService {
     createPortalService({
       ...(options.config === undefined ? {} : { config: options.config }),
       ...(options.queryStore === undefined ? {} : { queryStore: options.queryStore }),
-      ...(options.ingestionService === undefined ? {} : { ingestionService: options.ingestionService }),
+      ...(options.ingestionService === undefined
+        ? {}
+        : { ingestionService: options.ingestionService }),
       ...(options.paymentService === undefined ? {} : { paymentService: options.paymentService }),
     })
   );
@@ -134,7 +136,9 @@ export function createPortalManagementRouter(options: PortalRouterOptions = {}):
     options.auth ?? (options.config ? requireAuth({ config: options.config }) : requireAuth());
 
   router.get('/:session_id/portal', auth, async (req, res) => {
-    res.json(await service.getPortalConfig(getCurrentUserId(), routeParam(req.params['session_id'])));
+    res.json(
+      await service.getPortalConfig(getCurrentUserId(), routeParam(req.params['session_id'])),
+    );
   });
 
   router.put(
@@ -153,7 +157,9 @@ export function createPortalManagementRouter(options: PortalRouterOptions = {}):
   );
 
   router.post('/:session_id/portal/rotate-token', auth, async (req, res) => {
-    res.json(await service.rotatePortalToken(getCurrentUserId(), routeParam(req.params['session_id'])));
+    res.json(
+      await service.rotatePortalToken(getCurrentUserId(), routeParam(req.params['session_id'])),
+    );
   });
 
   return router;
@@ -179,7 +185,9 @@ export function createPublicPortalRouter(options: PortalRouterOptions = {}): Rou
   });
 
   router.get('/jobs/:job_id', async (req, res) => {
-    res.json(await service.getPublicJob(routeParam(req.params['job_id']), queryToken(req.query['k'])));
+    res.json(
+      await service.getPublicJob(routeParam(req.params['job_id']), queryToken(req.query['k'])),
+    );
   });
 
   router.post(

@@ -125,12 +125,20 @@ describe('rubric matching engine (unit)', () => {
       education: 10,
     };
 
-    const icTech = evaluateCandidateDetailed({ ...ic }, SAMPLE_JD, { weights: techHeavy }).totalScore;
-    const leadTech = evaluateCandidateDetailed({ ...lead }, SAMPLE_JD, { weights: techHeavy }).totalScore;
+    const icTech = evaluateCandidateDetailed({ ...ic }, SAMPLE_JD, {
+      weights: techHeavy,
+    }).totalScore;
+    const leadTech = evaluateCandidateDetailed({ ...lead }, SAMPLE_JD, {
+      weights: techHeavy,
+    }).totalScore;
     assert.ok(icTech > leadTech, `expected IC (${icTech}) > Lead (${leadTech}) under tech-heavy`);
 
-    const icLead = evaluateCandidateDetailed({ ...ic }, SAMPLE_JD, { weights: leadHeavy }).totalScore;
-    const leadLead = evaluateCandidateDetailed({ ...lead }, SAMPLE_JD, { weights: leadHeavy }).totalScore;
+    const icLead = evaluateCandidateDetailed({ ...ic }, SAMPLE_JD, {
+      weights: leadHeavy,
+    }).totalScore;
+    const leadLead = evaluateCandidateDetailed({ ...lead }, SAMPLE_JD, {
+      weights: leadHeavy,
+    }).totalScore;
     assert.ok(leadLead > icLead, `expected Lead (${leadLead}) > IC (${icLead}) under lead-heavy`);
     assert.ok(icTech <= 97 && leadLead <= 97);
   });
@@ -205,7 +213,14 @@ describe('rubric calibration HTTP routes', () => {
             experience_years: 6,
             location: 'Remote',
             status: 'shortlisted',
-            recruiter_notes: [{ id: 'n1', content: 'Strong system thinker', author: 'recruiter', created_at: '2026-12-01T00:00:00Z' }],
+            recruiter_notes: [
+              {
+                id: 'n1',
+                content: 'Strong system thinker',
+                author: 'recruiter',
+                created_at: '2026-12-01T00:00:00Z',
+              },
+            ],
             rubric: { tech_score: 5, comm_score: 4, notes: 'Keep this rating' },
           },
         });
@@ -243,7 +258,13 @@ describe('rubric calibration HTTP routes', () => {
         await request(app)
           .put(`/api/sessions/${SESSION_ONE}/rubric`)
           .send({
-            weights: { technical: 50, experience: 20, architecture: 15, leadership: 15, education: 10 },
+            weights: {
+              technical: 50,
+              experience: 20,
+              architecture: 15,
+              leadership: 15,
+              education: 10,
+            },
           })
           .expect(422);
 
@@ -271,7 +292,9 @@ describe('rubric calibration HTTP routes', () => {
         assert.equal(preview.body.summary.flagged_count, 1);
         assert.equal(preview.body.summary.newly_flagged_count, 1);
 
-        const afterPreview = await request(app).get(`/api/sessions/${SESSION_ONE}/rubric`).expect(200);
+        const afterPreview = await request(app)
+          .get(`/api/sessions/${SESSION_ONE}/rubric`)
+          .expect(200);
         assert.equal(afterPreview.body.rubric_version, 1);
 
         // Apply persists v2, updates breakdown/knockout/evidence, preserves status/notes/ratings, 0 credits burned
@@ -305,7 +328,9 @@ describe('rubric calibration HTTP routes', () => {
         assert.equal(ada['status'], 'shortlisted');
         assert.equal(ada['rubric_version'], 2);
         assert.equal((ada['knockout_evaluation'] as { status: string }).status, 'passed');
-        assert.ok(Array.isArray(ada['skill_evidence']) && (ada['skill_evidence'] as unknown[]).length > 0);
+        assert.ok(
+          Array.isArray(ada['skill_evidence']) && (ada['skill_evidence'] as unknown[]).length > 0,
+        );
         assert.equal((ada['recruiter_notes'] as unknown[]).length, 1);
 
         // GDPR Art. 22: Grace is flagged, NEVER auto-rejected!
@@ -322,10 +347,16 @@ describe('rubric calibration HTTP routes', () => {
           typeof appRow.match_reasoning === 'string'
             ? (JSON.parse(appRow.match_reasoning) as Record<string, unknown>)
             : appRow.match_reasoning;
-        assert.deepEqual(reasoning['rubric'], { tech_score: 5, comm_score: 4, notes: 'Keep this rating' });
+        assert.deepEqual(reasoning['rubric'], {
+          tech_score: 5,
+          comm_score: 4,
+          notes: 'Keep this rating',
+        });
 
         // Reset restores defaults and increments version to v3
-        const reset = await request(app).post(`/api/sessions/${SESSION_ONE}/rubric/reset`).expect(200);
+        const reset = await request(app)
+          .post(`/api/sessions/${SESSION_ONE}/rubric/reset`)
+          .expect(200);
         assert.equal(reset.body.rubric_version, 3);
         assert.deepEqual(reset.body.weights, DEFAULT_RUBRIC_WEIGHTS);
         assert.equal(reset.body.summary.flagged_count, 0);
@@ -406,13 +437,16 @@ describe('rubric calibration HTTP routes', () => {
           : rawReasoning;
       assert.equal(reasoning['rubric_version'], 4);
       assert.equal((reasoning['knockout_evaluation'] as { status: string }).status, 'flagged');
-      assert.deepEqual((reasoning['score_breakdown'] as { weights: Record<string, number> }).weights, {
-        technical: 60,
-        experience: 10,
-        architecture: 10,
-        leadership: 10,
-        education: 10,
-      });
+      assert.deepEqual(
+        (reasoning['score_breakdown'] as { weights: Record<string, number> }).weights,
+        {
+          technical: 60,
+          experience: 10,
+          architecture: 10,
+          leadership: 10,
+          education: 10,
+        },
+      );
     });
   });
 });

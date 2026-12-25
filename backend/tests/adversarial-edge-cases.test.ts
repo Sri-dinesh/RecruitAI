@@ -76,11 +76,15 @@ describe('adversarial edge cases & regression suite', () => {
     assert.ok(!redacted.includes('9876543210'), `leaked 10-digit phone: ${redacted}`);
     assert.ok(!redacted.includes('555-123-4567'), `leaked US phone: ${redacted}`);
     assert.ok(!redacted.includes('seb@acme.io'), `leaked email: ${redacted}`);
-    assert.ok(redacted.includes('2019') && redacted.includes('2024'), `years wrongly redacted: ${redacted}`);
+    assert.ok(
+      redacted.includes('2019') && redacted.includes('2024'),
+      `years wrongly redacted: ${redacted}`,
+    );
   });
 
   it('matches C++, C#, .NET, and Node.js accurately without false positives and clamps negative experience', () => {
-    const rawText = '5 years building C++, C#, .NET, and Node.js services using JavaScript, Django, and neural net models.';
+    const rawText =
+      '5 years building C++, C#, .NET, and Node.js services using JavaScript, Django, and neural net models.';
     const { matched, gaps } = matchSkillsAgainstText(
       ['C++', 'C#', '.NET', 'Node.js', 'Java', 'Go'],
       [],
@@ -92,7 +96,8 @@ describe('adversarial edge cases & regression suite', () => {
 
     // Verify .NET does NOT false-positive on plain "net"
     assert.deepEqual(
-      matchSkillsAgainstText(['.NET'], [], 'Managed net revenue and neural net experiments.').matched,
+      matchSkillsAgainstText(['.NET'], [], 'Managed net revenue and neural net experiments.')
+        .matched,
       [],
     );
 
@@ -116,7 +121,11 @@ describe('adversarial edge cases & regression suite', () => {
 
   it('preserves all 20 active review links by evicting revoked/expired links first', async () => {
     await withPhase15(async ({ db, app, store }) => {
-      seedJob(db, { id: JOB_ONE, status: 'active', jd: { role: 'Staff Eng', required_skills: ['TS'] } });
+      seedJob(db, {
+        id: JOB_ONE,
+        status: 'active',
+        jd: { role: 'Staff Eng', required_skills: ['TS'] },
+      });
       seedSession(db, { id: SESSION_ONE, jobId: JOB_ONE });
       const cid = '11111111-1111-4111-8111-111111111111';
       seedCandidate(db, { id: cid, userId: USER_ID, name: 'Ada Lovelace', email: 'ada@acme.io' });
@@ -207,17 +216,34 @@ describe('adversarial edge cases & regression suite', () => {
 
         const app = express();
         app.use(jsonBodyParser);
-        app.use('/api/public', createPublicPortalRouter({ config, portalService, publicApplyMaxPerWindow: 30 }));
+        app.use(
+          '/api/public',
+          createPublicPortalRouter({ config, portalService, publicApplyMaxPerWindow: 30 }),
+        );
         app.use(
           '/api',
-          createApiRouter({ config, workspaceQueryStore: store, paymentService, ingestionService, portalService }),
+          createApiRouter({
+            config,
+            workspaceQueryStore: store,
+            paymentService,
+            ingestionService,
+            portalService,
+          }),
         );
         app.use(notFoundHandler);
         app.use(errorHandler);
 
-        seedJob(db, { id: JOB_ONE, status: 'active', jd: { role: 'Job One', required_skills: ['TypeScript'] } });
+        seedJob(db, {
+          id: JOB_ONE,
+          status: 'active',
+          jd: { role: 'Job One', required_skills: ['TypeScript'] },
+        });
         seedSession(db, { id: SESSION_ONE, jobId: JOB_ONE });
-        seedJob(db, { id: JOB_TWO, status: 'active', jd: { role: 'Job Two', required_skills: ['TypeScript'] } });
+        seedJob(db, {
+          id: JOB_TWO,
+          status: 'active',
+          jd: { role: 'Job Two', required_skills: ['TypeScript'] },
+        });
         seedSession(db, { id: SESSION_TWO, jobId: JOB_TWO });
 
         const p1 = await request(app)
@@ -267,7 +293,11 @@ describe('adversarial edge cases & regression suite', () => {
           .field('name', 'Sam Multi')
           .field('email', 'sam@multi.io')
           .field('consent', 'true')
-          .attach('resume', Buffer.from('Sam Multi TypeScript engineer with 5 years experience.'), 'sam.txt')
+          .attach(
+            'resume',
+            Buffer.from('Sam Multi TypeScript engineer with 5 years experience.'),
+            'sam.txt',
+          )
           .expect(201);
         const r2 = await request(app)
           .post(`/api/public/jobs/${JOB_TWO}/apply?k=${tok2}`)
@@ -275,7 +305,11 @@ describe('adversarial edge cases & regression suite', () => {
           .field('name', 'Sam Multi')
           .field('email', 'sam@multi.io')
           .field('consent', 'true')
-          .attach('resume', Buffer.from('Sam Multi TypeScript engineer with 5 years experience.'), 'sam.txt')
+          .attach(
+            'resume',
+            Buffer.from('Sam Multi TypeScript engineer with 5 years experience.'),
+            'sam.txt',
+          )
           .expect(201);
         assert.notEqual(r1.body.application_ref, r2.body.application_ref);
 
@@ -285,7 +319,11 @@ describe('adversarial edge cases & regression suite', () => {
           .field('name', 'Sam Multi')
           .field('email', 'sam@multi.io')
           .field('consent', 'true')
-          .attach('resume', Buffer.from('Sam Multi TypeScript engineer with 5 years experience.'), 'sam.txt')
+          .attach(
+            'resume',
+            Buffer.from('Sam Multi TypeScript engineer with 5 years experience.'),
+            'sam.txt',
+          )
           .expect(201);
         assert.equal(r1Dup.body.application_ref, r1.body.application_ref);
         assert.equal(await paymentService.getUserCredits(USER_ID), 1);
@@ -299,14 +337,22 @@ describe('adversarial edge cases & regression suite', () => {
             .field('name', 'Racer One')
             .field('email', 'racer1@race.io')
             .field('consent', 'true')
-            .attach('resume', Buffer.from('Racer One unique resume about distributed TypeScript databases.'), 'r1.txt'),
+            .attach(
+              'resume',
+              Buffer.from('Racer One unique resume about distributed TypeScript databases.'),
+              'r1.txt',
+            ),
           request(app)
             .post(`/api/public/jobs/${JOB_ONE}/apply?k=${tok1}`)
             .field('token', tok1)
             .field('name', 'Racer Two')
             .field('email', 'racer2@race.io')
             .field('consent', 'true')
-            .attach('resume', Buffer.from('Racer Two unique resume about cloud TypeScript compilers.'), 'r2.txt'),
+            .attach(
+              'resume',
+              Buffer.from('Racer Two unique resume about cloud TypeScript compilers.'),
+              'r2.txt',
+            ),
         ]);
 
         const statuses = [raceA.status, raceB.status].sort();
@@ -382,8 +428,18 @@ describe('adversarial edge cases & regression suite', () => {
       // Seed 2 unscored shortlisted applications -> biasAudit MUST ignore unscored apps in denominator!
       const unscored1 = '33333333-3333-4333-8333-333333333331';
       const unscored2 = '33333333-3333-4333-8333-333333333332';
-      seedCandidate(db, { id: unscored1, userId: USER_ID, name: 'Unscored 1', email: 'u1@acme.io' });
-      seedCandidate(db, { id: unscored2, userId: USER_ID, name: 'Unscored 2', email: 'u2@acme.io' });
+      seedCandidate(db, {
+        id: unscored1,
+        userId: USER_ID,
+        name: 'Unscored 1',
+        email: 'u1@acme.io',
+      });
+      seedCandidate(db, {
+        id: unscored2,
+        userId: USER_ID,
+        name: 'Unscored 2',
+        email: 'u2@acme.io',
+      });
       await store.insertApplication({
         id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
         jobId: JOB_ONE,
@@ -402,8 +458,14 @@ describe('adversarial edge cases & regression suite', () => {
         matchReasoning: {},
         status: 'shortlisted',
       });
-      db.table('applications').update({ match_score: null }).eq('id', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1').execute();
-      db.table('applications').update({ match_score: null }).eq('id', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2').execute();
+      db.table('applications')
+        .update({ match_score: null })
+        .eq('id', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1')
+        .execute();
+      db.table('applications')
+        .update({ match_score: null })
+        .eq('id', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2')
+        .execute();
 
       // Corrupt interview feedback shapes never crash
       await store.insertInterview({
@@ -430,7 +492,10 @@ describe('adversarial edge cases & regression suite', () => {
         .post('/api/export/ats')
         .send({ format: 'csv', session_id: SESSION_ONE })
         .expect(200);
-      assert.ok(csvRes.text.includes(',new,60,0,3,job1 note'), `unexpected CSV row: ${csvRes.text}`);
+      assert.ok(
+        csvRes.text.includes(',new,60,0,3,job1 note'),
+        `unexpected CSV row: ${csvRes.text}`,
+      );
       assert.ok(!csvRes.text.includes('job2 note'), `Job 2 leaked into Job 1 CSV: ${csvRes.text}`);
 
       // Cross-job saveEvaluation scoped to SESSION_ONE updates Job 1 ONLY (leaves Job 2 at shortlisted/95)!
@@ -487,12 +552,26 @@ describe('adversarial edge cases & regression suite', () => {
         },
       });
       await ivService.generateStandalonePrepKit(
-        { candidate_id: cid, session_id: SESSION_ONE, round_title: 'Deep Dive', duration_minutes: 45 },
+        {
+          candidate_id: cid,
+          session_id: SESSION_ONE,
+          round_title: 'Deep Dive',
+          duration_minutes: 45,
+        },
         USER_ID,
       );
-      assert.ok(capturedPrompt.includes('Principal Systems Engineer'), `missing role in prompt: ${capturedPrompt}`);
-      assert.ok(capturedPrompt.includes('Rust'), `missing required_skills in prompt: ${capturedPrompt}`);
-      assert.ok(capturedPrompt.includes('Design storage engine'), `missing responsibilities in prompt: ${capturedPrompt}`);
+      assert.ok(
+        capturedPrompt.includes('Principal Systems Engineer'),
+        `missing role in prompt: ${capturedPrompt}`,
+      );
+      assert.ok(
+        capturedPrompt.includes('Rust'),
+        `missing required_skills in prompt: ${capturedPrompt}`,
+      );
+      assert.ok(
+        capturedPrompt.includes('Design storage engine'),
+        `missing responsibilities in prompt: ${capturedPrompt}`,
+      );
 
       // Create review link referencing cid, submit HM feedback, then GDPR purge cid -> review link stays 200 without PII!
       const reviewSvc = createReviewService({ config: devConfig(), queryStore: store });

@@ -4,10 +4,7 @@ import { evaluatePreflight } from './config/preflight.js';
 import { createChatJobManager } from './jobs/index.js';
 import { createRetentionScheduler } from './jobs/retention-scheduler.js';
 import { closeSharedRedisStore } from './redis/client.js';
-import {
-  createCampaignService,
-  type ExecuteAgentTurnInput,
-} from './services/campaign-service.js';
+import { createCampaignService, type ExecuteAgentTurnInput } from './services/campaign-service.js';
 import { startEventLoopMonitor } from './telemetry/event-loop.js';
 import { createLogger, setDefaultLogLevel } from './telemetry/logger.js';
 import { closeWorkerPool } from './workers/pool.js';
@@ -28,9 +25,7 @@ function loadWorkerConfigOrExit(): AppConfig {
     if (!loaded.jobs.redisUrl) {
       throw new Error('REDIS_URL is required to run the dedicated worker.');
     }
-    return loaded.serviceRole === 'worker'
-      ? loaded
-      : { ...loaded, serviceRole: 'worker' };
+    return loaded.serviceRole === 'worker' ? loaded : { ...loaded, serviceRole: 'worker' };
   } catch (error) {
     logger.error('[recruitai-worker] invalid configuration', {
       error_type: error instanceof Error ? error.constructor.name : typeof error,

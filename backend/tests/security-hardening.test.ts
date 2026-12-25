@@ -56,7 +56,10 @@ describe('security hardening regression suite', () => {
         .post('/api/export/ats')
         .send({ format: 'csv', session_id: SESSION_ONE })
         .expect(200);
-      assert.ok(csvRes.text.includes(`"'=HYPERLINK(`), `expected formula neutralized, got: ${csvRes.text}`);
+      assert.ok(
+        csvRes.text.includes(`"'=HYPERLINK(`),
+        `expected formula neutralized, got: ${csvRes.text}`,
+      );
     });
   });
 
@@ -64,7 +67,11 @@ describe('security hardening regression suite', () => {
     let emailsSent = 0;
     await withPhase15(
       async ({ db, store, paymentService }) => {
-        seedJob(db, { id: JOB_ONE, status: 'active', jd: { role: 'Backend Dev', required_skills: ['TypeScript'] } });
+        seedJob(db, {
+          id: JOB_ONE,
+          status: 'active',
+          jd: { role: 'Backend Dev', required_skills: ['TypeScript'] },
+        });
         seedSession(db, { id: SESSION_ONE, jobId: JOB_ONE });
 
         const ingestionService = createIngestionService({
@@ -110,7 +117,15 @@ describe('security hardening regression suite', () => {
 
         const app = express();
         app.use(jsonBodyParser);
-        app.use('/api', createApiRouter({ config: devConfig(), workspaceQueryStore: store, paymentService, portalService }));
+        app.use(
+          '/api',
+          createApiRouter({
+            config: devConfig(),
+            workspaceQueryStore: store,
+            paymentService,
+            portalService,
+          }),
+        );
         app.use(notFoundHandler);
         app.use(errorHandler);
 

@@ -22,7 +22,10 @@ describe('pipeline stages, bulk transitions, and recruiter notes', () => {
     await withPhase15(async ({ app, db }) => {
       seedJob(db, { id: JOB_ONE });
       seedSession(db, { id: SESSION_ONE, jobId: JOB_ONE });
-      seedCandidate(db, { id: CANDIDATE_ONE, metadata: { status: 'new', session_id: SESSION_ONE } });
+      seedCandidate(db, {
+        id: CANDIDATE_ONE,
+        metadata: { status: 'new', session_id: SESSION_ONE },
+      });
       seedApplication(db, {
         id: APPLICATION_ONE,
         jobId: JOB_ONE,
@@ -49,9 +52,7 @@ describe('pipeline stages, bulk transitions, and recruiter notes', () => {
         })
         .expect(200);
 
-      const sessionAfterReject = await request(app)
-        .get(`/api/sessions/${SESSION_ONE}`)
-        .expect(200);
+      const sessionAfterReject = await request(app).get(`/api/sessions/${SESSION_ONE}`).expect(200);
       const candRejected = (sessionAfterReject.body.resumes as Array<Record<string, unknown>>)[0];
       assert.equal(candRejected?.status, 'rejected');
       assert.equal(candRejected?.rejection_reason, 'Skills or stack mismatch');
@@ -63,9 +64,7 @@ describe('pipeline stages, bulk transitions, and recruiter notes', () => {
         .send({ status: 'interviewed', session_id: SESSION_ONE })
         .expect(200);
 
-      const sessionAfterMove = await request(app)
-        .get(`/api/sessions/${SESSION_ONE}`)
-        .expect(200);
+      const sessionAfterMove = await request(app).get(`/api/sessions/${SESSION_ONE}`).expect(200);
       const candMoved = (sessionAfterMove.body.resumes as Array<Record<string, unknown>>)[0];
       assert.equal(candMoved?.status, 'interviewed');
       assert.equal(candMoved?.rejection_reason, null);
@@ -130,7 +129,10 @@ describe('pipeline stages, bulk transitions, and recruiter notes', () => {
         .expect(200);
 
       assert.equal(noteRes.body.status, 'success');
-      assert.equal(noteRes.body.note.content, 'Great systems architecture answers in phone screen.');
+      assert.equal(
+        noteRes.body.note.content,
+        'Great systems architecture answers in phone screen.',
+      );
       assert.equal(noteRes.body.note.author, 'Hiring Manager');
       assert.equal((noteRes.body.recruiter_notes as Array<unknown>).length, 1);
 

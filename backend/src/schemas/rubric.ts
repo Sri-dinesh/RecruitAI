@@ -13,10 +13,9 @@ export const rubricWeightsSchema = z
     leadership: z.number().int().min(0).max(100),
     education: z.number().int().min(0).max(100),
   })
-  .refine(
-    (w) => w.technical + w.experience + w.architecture + w.leadership + w.education === 100,
-    { message: 'Rubric pillar weights must sum to exactly 100%.' },
-  );
+  .refine((w) => w.technical + w.experience + w.architecture + w.leadership + w.education === 100, {
+    message: 'Rubric pillar weights must sum to exactly 100%.',
+  });
 
 export type RubricWeights = z.infer<typeof rubricWeightsSchema>;
 
@@ -112,7 +111,8 @@ export const rubricPreviewRequestSchema = z.object({
 export type RubricPreviewRequest = z.infer<typeof rubricPreviewRequestSchema>;
 
 export interface KnockoutCheck {
-  readonly rule: 'min_experience_years' | 'must_have_skills' | 'location_keywords' | 'min_match_score';
+  readonly rule:
+    'min_experience_years' | 'must_have_skills' | 'location_keywords' | 'min_match_score';
   readonly label: string;
   readonly passed: boolean;
   readonly detail: string;

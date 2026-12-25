@@ -23,7 +23,8 @@ export interface ExperienceCurvePoint {
 }
 
 export interface KnockoutAttritionMetric {
-  readonly rule: 'min_experience_years' | 'must_have_skills' | 'location_keywords' | 'min_match_score';
+  readonly rule:
+    'min_experience_years' | 'must_have_skills' | 'location_keywords' | 'min_match_score';
   readonly label: string;
   readonly passed_count: number;
   readonly flagged_count: number;
@@ -31,7 +32,8 @@ export interface KnockoutAttritionMetric {
 }
 
 export interface JdCompletenessField {
-  readonly field: 'salary_range' | 'location' | 'employment_type' | 'benefits' | 'summary' | 'responsibilities';
+  readonly field:
+    'salary_range' | 'location' | 'employment_type' | 'benefits' | 'summary' | 'responsibilities';
   readonly label: string;
   readonly present: boolean;
 }
@@ -184,12 +186,24 @@ export function analyzeJdRealityCheck(
 
   // 4. JD completeness audit
   const completenessFields: JdCompletenessField[] = [
-    { field: 'salary_range', label: 'Salary / Compensation', present: Boolean(jd.salary_range?.trim()) },
+    {
+      field: 'salary_range',
+      label: 'Salary / Compensation',
+      present: Boolean(jd.salary_range?.trim()),
+    },
     { field: 'location', label: 'Location / Work Mode', present: Boolean(jd.location?.trim()) },
-    { field: 'employment_type', label: 'Employment Type', present: Boolean(jd.employment_type?.trim()) },
+    {
+      field: 'employment_type',
+      label: 'Employment Type',
+      present: Boolean(jd.employment_type?.trim()),
+    },
     { field: 'benefits', label: 'Benefits & Perks', present: (jd.benefits ?? []).length > 0 },
     { field: 'summary', label: 'Role Summary', present: Boolean(jd.summary?.trim()) },
-    { field: 'responsibilities', label: 'Responsibilities', present: (jd.responsibilities ?? []).length > 0 },
+    {
+      field: 'responsibilities',
+      label: 'Responsibilities',
+      present: (jd.responsibilities ?? []).length > 0,
+    },
   ];
   const presentCount = completenessFields.filter((f) => f.present).length;
 
@@ -213,7 +227,10 @@ export function analyzeJdRealityCheck(
             0,
             Math.min(
               100,
-              avgSkillRate * 0.45 + expQualifiedRate * 0.3 + avgKoPassRate * 0.15 + completenessRate * 0.1,
+              avgSkillRate * 0.45 +
+                expQualifiedRate * 0.3 +
+                avgKoPassRate * 0.15 +
+                completenessRate * 0.1,
             ),
           ),
         );
@@ -227,12 +244,9 @@ export function analyzeJdRealityCheck(
     const candidateLower = [...curve]
       .filter((pt) => pt.years < targetYears && pt.qualified_pct >= 60)
       .sort((a, b) => b.years - a.years)[0];
-    const suggestedYears = candidateLower
-      ? candidateLower.years
-      : Math.max(0, Math.floor(poolAvg));
+    const suggestedYears = candidateLower ? candidateLower.years : Math.max(0, Math.floor(poolAvg));
     if (suggestedYears < targetYears) {
-      const unlockCount =
-        yearsList.filter((y) => y >= suggestedYears).length - currentExpQualified;
+      const unlockCount = yearsList.filter((y) => y >= suggestedYears).length - currentExpQualified;
       recommendations.push({
         id: `lower-exp-${suggestedYears}`,
         type: 'lower_experience',
@@ -257,7 +271,10 @@ export function analyzeJdRealityCheck(
   }
 
   for (const field of completenessFields) {
-    if (!field.present && (field.field === 'salary_range' || field.field === 'location' || field.field === 'benefits')) {
+    if (
+      !field.present &&
+      (field.field === 'salary_range' || field.field === 'location' || field.field === 'benefits')
+    ) {
       recommendations.push({
         id: `add-field-${field.field}`,
         type: 'add_jd_field',

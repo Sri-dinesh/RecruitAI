@@ -182,7 +182,8 @@ export function createBullMqBackend(options: RedisJobBackendOptions): RedisJobBa
         await options.processor(
           {
             data: job.data,
-            moveToDelayed: (timestamp, moveToken) => job.moveToDelayed(timestamp, moveToken ?? token),
+            moveToDelayed: (timestamp, moveToken) =>
+              job.moveToDelayed(timestamp, moveToken ?? token),
           },
           token,
         );

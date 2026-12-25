@@ -80,7 +80,8 @@ export class InterviewService {
   private store: WorkspaceQueryStore | undefined;
   private readonly emailService: EmailService | undefined;
   private readonly evaluationService: EvaluationService | undefined;
-  private readonly paymentService: Pick<PaymentService, 'getUserCredits' | 'consumeCredits'> | undefined;
+  private readonly paymentService:
+    Pick<PaymentService, 'getUserCredits' | 'consumeCredits'> | undefined;
   private readonly callLlmImpl: typeof callLlm | undefined;
   private readonly now: () => Date;
 
@@ -193,7 +194,9 @@ export class InterviewService {
       scorecards,
       calibration,
       booked_at:
-        typeof feedback['booked_at'] === 'string' ? feedback['booked_at'] : row['created_at'] ?? null,
+        typeof feedback['booked_at'] === 'string'
+          ? feedback['booked_at']
+          : (row['created_at'] ?? null),
       feedback: JSON.stringify(feedback),
     };
   }
@@ -236,7 +239,9 @@ export class InterviewService {
     const rawNotes = Array.isArray(meta['recruiter_notes']) ? meta['recruiter_notes'] : [];
     const recruiterNotes = rawNotes
       .map((entry) =>
-        typeof entry === 'object' && entry !== null && typeof (entry as DbRow)['content'] === 'string'
+        typeof entry === 'object' &&
+        entry !== null &&
+        typeof (entry as DbRow)['content'] === 'string'
           ? String((entry as DbRow)['content'])
           : '',
       )
@@ -372,13 +377,13 @@ export class InterviewService {
       typeof candidateRow['email'] === 'string' ? candidateRow['email'] : null,
     );
 
-    if (req.send_calendar_invite && typeof candidateRow['email'] === 'string' && candidateRow['email']) {
+    if (
+      req.send_calendar_invite &&
+      typeof candidateRow['email'] === 'string' &&
+      candidateRow['email']
+    ) {
       try {
-        await this.sendInvite(
-          String(inserted['id']),
-          { include_prep_summary: false },
-          userId,
-        );
+        await this.sendInvite(String(inserted['id']), { include_prep_summary: false }, userId);
       } catch (error) {
         formatted['invite_error'] = error instanceof Error ? error.message : String(error);
       }
@@ -510,11 +515,7 @@ export class InterviewService {
     };
   }
 
-  async deleteScorecard(
-    interviewId: string,
-    scorecardId: string,
-    userId: string,
-  ): Promise<DbRow> {
+  async deleteScorecard(interviewId: string, scorecardId: string, userId: string): Promise<DbRow> {
     const store = this.getStore();
     const normUserId = toUuidStr(userId);
     const existing = await store.getInterview(normUserId, interviewId);
@@ -634,16 +635,13 @@ export class InterviewService {
       store.getUser(normUserId).catch(() => undefined),
     ]);
 
-    const candidateName =
-      typeof cand?.['full_name'] === 'string' ? cand['full_name'] : 'Candidate';
+    const candidateName = typeof cand?.['full_name'] === 'string' ? cand['full_name'] : 'Candidate';
     const candidateEmail = typeof cand?.['email'] === 'string' ? cand['email'] : null;
     const formatted = this.formatInterview(row, candidateName, candidateEmail);
 
     const scheduledAtRaw = row['scheduled_at'];
     const startAt =
-      typeof scheduledAtRaw === 'string' && scheduledAtRaw
-        ? new Date(scheduledAtRaw)
-        : this.now();
+      typeof scheduledAtRaw === 'string' && scheduledAtRaw ? new Date(scheduledAtRaw) : this.now();
     if (Number.isNaN(startAt.getTime())) {
       throw new HttpError(422, 'Interview does not have a valid scheduled timestamp.');
     }
@@ -674,7 +672,7 @@ export class InterviewService {
       organizerEmail:
         typeof recruiter?.['email'] === 'string'
           ? recruiter['email']
-          : this.config?.smtp.sender ?? null,
+          : (this.config?.smtp.sender ?? null),
       organizerName:
         typeof recruiter?.['full_name'] === 'string' ? recruiter['full_name'] : 'RecruitAI',
       attendeeEmail: candidateEmail,
@@ -682,10 +680,11 @@ export class InterviewService {
       now: this.now(),
     });
 
-    const slug = candidateName
-      .toLowerCase()
-      .replaceAll(/[^a-z0-9]+/g, '-')
-      .replaceAll(/^-|-$/g, '') || 'interview';
+    const slug =
+      candidateName
+        .toLowerCase()
+        .replaceAll(/[^a-z0-9]+/g, '-')
+        .replaceAll(/^-|-$/g, '') || 'interview';
 
     return {
       filename: `interview-${slug}.ics`,

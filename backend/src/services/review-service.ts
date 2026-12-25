@@ -113,7 +113,12 @@ export class ReviewService {
   private async resolveOwnedSessionJob(
     userId: string,
     sessionId: string,
-  ): Promise<{ jobId: string; jdRaw: Record<string, unknown>; role: string; links: StoredReviewLink[] }> {
+  ): Promise<{
+    jobId: string;
+    jdRaw: Record<string, unknown>;
+    role: string;
+    links: StoredReviewLink[];
+  }> {
     const store = this.getStore();
     const session = await store.getSession(userId, sessionId);
     if (!session) {
@@ -153,11 +158,7 @@ export class ReviewService {
     return counts;
   }
 
-  private formatLinkForOwner(
-    link: StoredReviewLink,
-    nowMs: number,
-    feedbackCount: number,
-  ): DbRow {
+  private formatLinkForOwner(link: StoredReviewLink, nowMs: number, feedbackCount: number): DbRow {
     return {
       id: link.id,
       label: link.label,
@@ -368,7 +369,9 @@ export class ReviewService {
           ? meta['skill_evidence']
           : [];
       const sanitizedEvidence = rawEvidence
-        .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+        .filter(
+          (item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object',
+        )
         .map((item) => {
           const excerpt = typeof item['excerpt'] === 'string' ? item['excerpt'] : '';
           return {
@@ -384,7 +387,9 @@ export class ReviewService {
           ? meta['screening_answers']
           : [];
       const screeningAnswers = rawAnswers
-        .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+        .filter(
+          (item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object',
+        )
         .map((item) => {
           const answer = typeof item['answer'] === 'string' ? item['answer'] : '';
           return {
@@ -410,8 +415,8 @@ export class ReviewService {
           ? redactPiiForEmbedding(rawHeadline, realName) || null
           : rawHeadline || null,
         summary: link.blind_mode ? redactPiiForEmbedding(rawSummary, realName) : rawSummary,
-        email: link.blind_mode ? null : (typeof row['email'] === 'string' ? row['email'] : null),
-        phone: link.blind_mode ? null : (typeof row['phone'] === 'string' ? row['phone'] : null),
+        email: link.blind_mode ? null : typeof row['email'] === 'string' ? row['email'] : null,
+        phone: link.blind_mode ? null : typeof row['phone'] === 'string' ? row['phone'] : null,
         location: link.blind_mode
           ? null
           : typeof meta['location'] === 'string'

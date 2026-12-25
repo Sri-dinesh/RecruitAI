@@ -261,7 +261,8 @@ export function createReadinessRouter(options: ReadinessRouterOptions): Router {
       },
       tavily: {
         status:
-          options.config.llm.tavilyApiKey && !options.config.llm.tavilyApiKey.includes('your_tavily')
+          options.config.llm.tavilyApiKey &&
+          !options.config.llm.tavilyApiKey.includes('your_tavily')
             ? 'configured'
             : 'unconfigured',
       },

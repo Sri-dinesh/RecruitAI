@@ -148,7 +148,10 @@ describe('interviews API, .ics download, invite dispatch, and AI prep kit', () =
       const sessionRes = await request(app).get(`/api/sessions/${SESSION_ONE}`).expect(200);
       const cand = (sessionRes.body.resumes as Array<Record<string, unknown>>)[0];
       assert.equal(cand?.status, 'interview_scheduled');
-      assert.equal((sessionRes.body.scheduled_interviews as Array<Record<string, unknown>>).length, 1);
+      assert.equal(
+        (sessionRes.body.scheduled_interviews as Array<Record<string, unknown>>).length,
+        1,
+      );
 
       // Download .ics
       const icsRes = await request(app)
@@ -177,7 +180,9 @@ describe('interviews API, .ics download, invite dispatch, and AI prep kit', () =
       const sessionAfterComplete = await request(app)
         .get(`/api/sessions/${SESSION_ONE}`)
         .expect(200);
-      const candCompleted = (sessionAfterComplete.body.resumes as Array<Record<string, unknown>>)[0];
+      const candCompleted = (
+        sessionAfterComplete.body.resumes as Array<Record<string, unknown>>
+      )[0];
       assert.equal(candCompleted?.status, 'interviewed');
     });
   });
@@ -242,9 +247,7 @@ describe('interviews API, .ics download, invite dispatch, and AI prep kit', () =
         throw new Error('column "credits_balance" does not exist');
       };
 
-      const icsRes = await request(app)
-        .get(`/api/interviews/${created.body.id}/ics`)
-        .expect(200);
+      const icsRes = await request(app).get(`/api/interviews/${created.body.id}/ics`).expect(200);
       assert.match(icsRes.text, /SUMMARY:Intro Call — Schema Drift Cand/);
 
       const inviteRes = await request(app)

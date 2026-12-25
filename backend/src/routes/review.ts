@@ -50,7 +50,9 @@ export function createReviewManagementRouter(options: ReviewRouterOptions = {}):
     options.auth ?? (options.config ? requireAuth({ config: options.config }) : requireAuth());
 
   router.get('/:session_id/review-links', auth, async (req, res) => {
-    res.json(await service.listReviewLinks(getCurrentUserId(), routeParam(req.params['session_id'])));
+    res.json(
+      await service.listReviewLinks(getCurrentUserId(), routeParam(req.params['session_id'])),
+    );
   });
 
   router.post(
@@ -99,7 +101,9 @@ export function createPublicReviewRouter(options: ReviewRouterOptions = {}): Rou
   });
 
   router.get('/review/:job_id', async (req, res) => {
-    res.json(await service.getPublicReview(routeParam(req.params['job_id']), queryToken(req.query['k'])));
+    res.json(
+      await service.getPublicReview(routeParam(req.params['job_id']), queryToken(req.query['k'])),
+    );
   });
 
   router.post(

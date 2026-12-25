@@ -379,13 +379,9 @@ export class SessionService {
           recruiter_notes: Array.isArray(metadata['recruiter_notes'])
             ? metadata['recruiter_notes']
             : [],
-          stage_history: Array.isArray(metadata['stage_history'])
-            ? metadata['stage_history']
-            : [],
+          stage_history: Array.isArray(metadata['stage_history']) ? metadata['stage_history'] : [],
           rejection_reason:
-            typeof metadata['rejection_reason'] === 'string'
-              ? metadata['rejection_reason']
-              : null,
+            typeof metadata['rejection_reason'] === 'string' ? metadata['rejection_reason'] : null,
           status_updated_at:
             typeof metadata['status_updated_at'] === 'string'
               ? metadata['status_updated_at']
@@ -477,7 +473,11 @@ export class SessionService {
         }
         const feedbackRecord = feedback as Record<string, unknown>;
         const roundScorecards = parseStoredScorecards(feedbackRecord['scorecards']);
-        if (typeof candidateId === 'string' && interview['status'] !== 'cancelled' && roundScorecards.length > 0) {
+        if (
+          typeof candidateId === 'string' &&
+          interview['status'] !== 'cancelled' &&
+          roundScorecards.length > 0
+        ) {
           const list = scorecardsByCandidate.get(candidateId) ?? [];
           list.push(...roundScorecards);
           scorecardsByCandidate.set(candidateId, list);

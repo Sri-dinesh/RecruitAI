@@ -106,7 +106,10 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
         const { createPublicPortalRouter } = await import('../src/routes/portal.js');
         // High cap here so all valid + invalid edge cases execute on one loopback IP;
         // burst 429 protection is explicitly asserted in public-portal.test.ts.
-        app.use('/api/public', createPublicPortalRouter({ config, portalService, publicApplyMaxPerWindow: 30 }));
+        app.use(
+          '/api/public',
+          createPublicPortalRouter({ config, portalService, publicApplyMaxPerWindow: 30 }),
+        );
         app.use(
           '/api',
           createApiRouter({
@@ -121,7 +124,10 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
         // Mount interviewService directly to exercise deterministic clock
         const { createInterviewsRouter } = await import('../src/routes/interviews.js');
         const { requireAuth } = await import('../src/middleware/auth.js');
-        app.use('/api/interviews-custom', createInterviewsRouter({ config, auth: requireAuth({ config }), interviewService }));
+        app.use(
+          '/api/interviews-custom',
+          createInterviewsRouter({ config, auth: requireAuth({ config }), interviewService }),
+        );
         app.use(notFoundHandler);
         app.use(errorHandler);
 
@@ -291,7 +297,9 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
           .field('answers_json', JSON.stringify({ q_auth: 'Yes' }))
           .attach(
             'resume',
-            Buffer.from('7 years building distributed microservices with ts, postgres, k8s, and golang.'),
+            Buffer.from(
+              '7 years building distributed microservices with ts, postgres, k8s, and golang.',
+            ),
             'seb2.txt',
           )
           .expect(201);
@@ -305,7 +313,11 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
           .field('name', 'Liam Chen')
           .field('email', 'liam@example.com')
           .field('consent', 'true')
-          .attach('resume', Buffer.from('2 years building TypeScript web apps and REST APIs.'), 'liam.txt')
+          .attach(
+            'resume',
+            Buffer.from('2 years building TypeScript web apps and REST APIs.'),
+            'liam.txt',
+          )
           .expect(201);
         assert.equal(await paymentService.getUserCredits(USER_ID), 0);
 
@@ -317,7 +329,11 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
           .field('email', 'blocked@example.com')
           .field('consent', 'true')
           .field('answers_json', JSON.stringify({ q_auth: 'Yes' }))
-          .attach('resume', Buffer.from('5 years building TypeScript and PostgreSQL systems.'), 'b.txt')
+          .attach(
+            'resume',
+            Buffer.from('5 years building TypeScript and PostgreSQL systems.'),
+            'b.txt',
+          )
           .expect(503);
         assert.ok(!String(paused.body.detail).toLowerCase().includes('credit'));
         assert.ok(!String(paused.body.detail).toLowerCase().includes('billing'));
@@ -338,9 +354,13 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
           .get(`/api/sessions/${SESSION_ONE}/jd/reality-check`)
           .expect(200);
         assert.equal(rc.body.total_candidates, 3);
-        const k8sMetric = (rc.body.required_skills as Array<{ skill: string; matched_count: number; exclusive_drop_count: number }>).find(
-          (m) => m.skill === 'Kubernetes',
-        )!;
+        const k8sMetric = (
+          rc.body.required_skills as Array<{
+            skill: string;
+            matched_count: number;
+            exclusive_drop_count: number;
+          }>
+        ).find((m) => m.skill === 'Kubernetes')!;
         assert.equal(k8sMetric.matched_count, 1);
         assert.equal(k8sMetric.exclusive_drop_count, 1); // Grace matched TS + PG, missed only K8s!
 
@@ -355,14 +375,24 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
           .expect(200);
 
         // Ensure public_portal wasn't wiped by JD adjustments
-        const portalStillLive = await request(app).get(`/api/sessions/${SESSION_ONE}/portal`).expect(200);
+        const portalStillLive = await request(app)
+          .get(`/api/sessions/${SESSION_ONE}/portal`)
+          .expect(200);
         assert.equal(portalStillLive.body.enabled, true);
         assert.equal(portalStillLive.body.token, tok1);
 
         // ── 4. Rubric extreme weight & history cap edge cases (0 credits) ────
         await request(app)
           .put(`/api/sessions/${SESSION_ONE}/rubric`)
-          .send({ weights: { technical: 100, experience: 0, architecture: 0, leadership: 0, education: 0 } })
+          .send({
+            weights: {
+              technical: 100,
+              experience: 0,
+              architecture: 0,
+              leadership: 0,
+              education: 0,
+            },
+          })
           .expect(200);
 
         // Invalid weights rejected (sum 99, sum 101, negative, fractional)
@@ -384,7 +414,13 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
           lastApplied = await request(app)
             .put(`/api/sessions/${SESSION_ONE}/rubric`)
             .send({
-              weights: { technical: 50, experience: 20, architecture: 15, leadership: 10, education: 5 },
+              weights: {
+                technical: 50,
+                experience: 20,
+                architecture: 15,
+                leadership: 10,
+                education: 5,
+              },
               knockout_rules: {
                 min_experience_years: 3,
                 must_have_skills: ['TypeScript'],
@@ -469,9 +505,7 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
           .expect(400);
 
         // Revoke -> 410 Gone
-        await request(app)
-          .delete(`/api/sessions/${SESSION_ONE}/review-links/${revId}`)
-          .expect(200);
+        await request(app).delete(`/api/sessions/${SESSION_ONE}/review-links/${revId}`).expect(200);
         await request(app)
           .get(`/api/public/review/${JOB_ONE}?k=${encodeURIComponent(revTok)}`)
           .expect(410);
@@ -528,7 +562,11 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
           .expect(422);
         await request(app)
           .post('/api/interviews-custom')
-          .send({ candidate_id: sebId, scheduled_at: '2026-12-25T10:00:00Z', duration_minutes: 300 })
+          .send({
+            candidate_id: sebId,
+            scheduled_at: '2026-12-25T10:00:00Z',
+            duration_minutes: 300,
+          })
           .expect(422);
 
         // Verify .ics escaping & RFC 5545 structure
@@ -546,7 +584,13 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
             interviewer_name: 'Alice',
             interviewer_email: 'alice@acme.com',
             decision: 'strong_hire',
-            ratings: { technical_depth: 5, problem_solving: 5, architecture: 5, communication: 4, culture_collaboration: 4 },
+            ratings: {
+              technical_depth: 5,
+              problem_solving: 5,
+              architecture: 5,
+              communication: 4,
+              culture_collaboration: 4,
+            },
             summary: 'Top 1% design clarity',
           })
           .expect(200);
@@ -556,7 +600,13 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
             interviewer_name: 'Bob',
             interviewer_email: 'bob@acme.com',
             decision: 'no_hire',
-            ratings: { technical_depth: 4, problem_solving: 4, architecture: 2, communication: 4, culture_collaboration: 4 },
+            ratings: {
+              technical_depth: 4,
+              problem_solving: 4,
+              architecture: 2,
+              communication: 4,
+              culture_collaboration: 4,
+            },
             summary: 'Concerned about failover answer',
           })
           .expect(200);
@@ -568,7 +618,13 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
             interviewer_name: 'Eve',
             interviewer_email: 'eve@acme.com',
             decision: 'strong_no_hire',
-            ratings: { technical_depth: 1, problem_solving: 1, architecture: 1, communication: 1, culture_collaboration: 1 },
+            ratings: {
+              technical_depth: 1,
+              problem_solving: 1,
+              architecture: 1,
+              communication: 1,
+              culture_collaboration: 1,
+            },
             summary: 'Cancelled mistakenly scheduled session',
           })
           .expect(200);
@@ -607,12 +663,21 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
           .send({ format: 'csv', session_id: SESSION_ONE })
           .expect(200);
         assert.ok(csvRes.text.includes(`"'=SUM(1,2)"`), `formula not neutralized: ${csvRes.text}`);
-        assert.ok(csvRes.text.includes(`"Sébastien ""Lead"", Jr."`), `RFC 4180 escaping failed: ${csvRes.text}`);
+        assert.ok(
+          csvRes.text.includes(`"Sébastien ""Lead"", Jr."`),
+          `RFC 4180 escaping failed: ${csvRes.text}`,
+        );
 
         // ── 9. Metered AI routes fail with 402 at 0 credits ──────────────────
         await request(app)
           .post('/api/candidates/evaluate')
-          .send({ candidate_id: sebId, tech_score: 5, comm_score: 5, notes: 'x', session_id: SESSION_ONE })
+          .send({
+            candidate_id: sebId,
+            tech_score: 5,
+            comm_score: 5,
+            notes: 'x',
+            session_id: SESSION_ONE,
+          })
           .expect(402);
         await request(app)
           .post('/api/interviews-custom/prep-kit')
@@ -632,7 +697,9 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
         await withPhase15(
           async ({ app: otherApp }) => {
             await request(otherApp).get(`/api/sessions/${SESSION_ONE}/rubric`).expect(404);
-            await request(otherApp).get(`/api/sessions/${SESSION_ONE}/jd/reality-check`).expect(404);
+            await request(otherApp)
+              .get(`/api/sessions/${SESSION_ONE}/jd/reality-check`)
+              .expect(404);
             await request(otherApp).get(`/api/sessions/${SESSION_ONE}/portal`).expect(404);
             await request(otherApp).get(`/api/sessions/${SESSION_ONE}/review-links`).expect(404);
             await request(otherApp).get(`/api/interviews/${iv1Id}/scorecards`).expect(404);
@@ -694,7 +761,10 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
         const app = express();
         app.use(jsonBodyParser);
         const { createPublicPortalRouter } = await import('../src/routes/portal.js');
-        app.use('/api/public', createPublicPortalRouter({ config, portalService, publicApplyMaxPerWindow: 20 }));
+        app.use(
+          '/api/public',
+          createPublicPortalRouter({ config, portalService, publicApplyMaxPerWindow: 20 }),
+        );
         app.use(
           '/api',
           createApiRouter({
@@ -727,7 +797,9 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
           .send({
             enabled: true,
             send_confirmation_email: false,
-            custom_questions: [{ id: 'q_a', prompt: 'Job A Answer?', type: 'text', required: true }],
+            custom_questions: [
+              { id: 'q_a', prompt: 'Job A Answer?', type: 'text', required: true },
+            ],
           })
           .expect(200);
         const p2 = await request(app)
@@ -765,14 +837,24 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
         const alexId = String(alexInA['candidate_id']);
 
         // Zero-skill, zero-experience JD MUST produce finite numbers (zero NaN/Infinity)
-        const rc2 = await request(app).get(`/api/sessions/${SESSION_TWO}/jd/reality-check`).expect(200);
+        const rc2 = await request(app)
+          .get(`/api/sessions/${SESSION_TWO}/jd/reality-check`)
+          .expect(200);
         assert.ok(Number.isFinite(rc2.body.feasibility_score));
         assert.ok(Number.isFinite(rc2.body.experience.pool_avg_years));
         assert.ok(Number.isFinite(rc2.body.experience.pool_median_years));
 
         const rub2 = await request(app)
           .put(`/api/sessions/${SESSION_TWO}/rubric`)
-          .send({ weights: { technical: 20, experience: 20, architecture: 20, leadership: 20, education: 20 } })
+          .send({
+            weights: {
+              technical: 20,
+              experience: 20,
+              architecture: 20,
+              leadership: 20,
+              education: 20,
+            },
+          })
           .expect(200);
         assert.ok(Number.isFinite(rub2.body.summary.avg_score));
 
@@ -811,26 +893,50 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
 
         await request(app)
           .post(`/api/public/review/${JOB_ONE}/feedback`)
-          .send({ token: String(l1.body.token), candidate_id: alexId, reviewer_name: 'H1', reviewer_email: 'h1@co.com', decision: 'approve' })
+          .send({
+            token: String(l1.body.token),
+            candidate_id: alexId,
+            reviewer_name: 'H1',
+            reviewer_email: 'h1@co.com',
+            decision: 'approve',
+          })
           .expect(200);
         await request(app)
           .post(`/api/public/review/${JOB_ONE}/feedback`)
-          .send({ token: String(l2.body.token), candidate_id: alexId, reviewer_name: 'H2', reviewer_email: 'h2@co.com', decision: 'reject' })
+          .send({
+            token: String(l2.body.token),
+            candidate_id: alexId,
+            reviewer_name: 'H2',
+            reviewer_email: 'h2@co.com',
+            decision: 'reject',
+          })
           .expect(200);
 
-        const pub1 = await request(app).get(`/api/public/review/${JOB_ONE}?k=${encodeURIComponent(String(l1.body.token))}`).expect(200);
+        const pub1 = await request(app)
+          .get(`/api/public/review/${JOB_ONE}?k=${encodeURIComponent(String(l1.body.token))}`)
+          .expect(200);
         assert.equal(pub1.body.candidates[0].consensus.approve, 1);
         assert.equal(pub1.body.candidates[0].consensus.reject, 0);
 
-        const rev1 = await request(app).delete(`/api/sessions/${SESSION_ONE}/review-links/${String(l1.body.id)}`).expect(200);
-        const rev2 = await request(app).delete(`/api/sessions/${SESSION_ONE}/review-links/${String(l1.body.id)}`).expect(200);
+        const rev1 = await request(app)
+          .delete(`/api/sessions/${SESSION_ONE}/review-links/${String(l1.body.id)}`)
+          .expect(200);
+        const rev2 = await request(app)
+          .delete(`/api/sessions/${SESSION_ONE}/review-links/${String(l1.body.id)}`)
+          .expect(200);
         assert.equal(rev1.body.revoked_at, rev2.body.revoked_at);
-        await request(app).delete(`/api/sessions/${SESSION_ONE}/review-links/nonexistent-link`).expect(404);
+        await request(app)
+          .delete(`/api/sessions/${SESSION_ONE}/review-links/nonexistent-link`)
+          .expect(404);
 
         // Scorecard delete all -> reverts cleanly to Pending
         const iv = await request(app)
           .post('/api/interviews')
-          .send({ candidate_id: alexId, session_id: SESSION_ONE, scheduled_at: '2026-12-26T10:00:00Z' })
+          .send({
+            candidate_id: alexId,
+            session_id: SESSION_ONE,
+            scheduled_at: '2026-12-26T10:00:00Z',
+          })
           .expect(201);
         const sc = await request(app)
           .post(`/api/interviews/${String(iv.body.id)}/scorecards`)
@@ -838,12 +944,20 @@ describe('full end-to-end recruiting lifecycle & adversarial edge cases', () => 
             interviewer_name: 'Alice',
             interviewer_email: 'alice@co.com',
             decision: 'strong_hire',
-            ratings: { technical_depth: 5, problem_solving: 5, architecture: 5, communication: 5, culture_collaboration: 5 },
+            ratings: {
+              technical_depth: 5,
+              problem_solving: 5,
+              architecture: 5,
+              communication: 5,
+              culture_collaboration: 5,
+            },
             summary: 'Great',
           })
           .expect(200);
         const emptied = await request(app)
-          .delete(`/api/interviews/${String(iv.body.id)}/scorecards/${String(sc.body.scorecard.id)}`)
+          .delete(
+            `/api/interviews/${String(iv.body.id)}/scorecards/${String(sc.body.scorecard.id)}`,
+          )
           .expect(200);
         assert.equal(emptied.body.calibration.consensus_label, 'Pending');
         assert.equal(emptied.body.calibration.count, 0);

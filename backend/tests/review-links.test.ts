@@ -6,10 +6,7 @@ import request from 'supertest';
 import { requireAuth } from '../src/middleware/auth.js';
 import { errorHandler, notFoundHandler } from '../src/middleware/error-handler.js';
 import { jsonBodyParser } from '../src/middleware/json-body.js';
-import {
-  createPublicReviewRouter,
-  createReviewManagementRouter,
-} from '../src/routes/review.js';
+import { createPublicReviewRouter, createReviewManagementRouter } from '../src/routes/review.js';
 import { createReviewService } from '../src/services/review-service.js';
 import {
   APPLICATION_ONE,
@@ -66,7 +63,13 @@ describe('shareable hiring manager review links', () => {
             role: 'Staff Backend Engineer',
             company_name: 'Acme Hiring',
             required_skills: ['TypeScript', 'PostgreSQL'],
-            rubric_weights: { technical: 40, experience: 20, architecture: 20, leadership: 10, education: 10 },
+            rubric_weights: {
+              technical: 40,
+              experience: 20,
+              architecture: 20,
+              leadership: 10,
+              education: 10,
+            },
           },
         });
         seedSession(db, { id: SESSION_ONE, jobId: JOB_ONE });
@@ -85,10 +88,23 @@ describe('shareable hiring manager review links', () => {
             skills: ['TypeScript', 'PostgreSQL'],
             summary: 'Contact Ada Lovelace at ada@lovelace.dev or +44 7700 900077.',
             skill_evidence: [
-              { skill: 'PostgreSQL', matched_term: 'PostgreSQL', excerpt: 'Ada Lovelace tuned PostgreSQL queries.' },
+              {
+                skill: 'PostgreSQL',
+                matched_term: 'PostgreSQL',
+                excerpt: 'Ada Lovelace tuned PostgreSQL queries.',
+              },
             ],
-            recruiter_notes: [{ id: 'n1', content: 'SECRET INTERNAL NOTE', author: 'recruiter', created_at: '2026-12-20T00:00:00Z' }],
-            screening_answers: [{ question_id: 'q1', prompt: 'Work auth?', answer: 'Yes, contact ada@lovelace.dev' }],
+            recruiter_notes: [
+              {
+                id: 'n1',
+                content: 'SECRET INTERNAL NOTE',
+                author: 'recruiter',
+                created_at: '2026-12-20T00:00:00Z',
+              },
+            ],
+            screening_answers: [
+              { question_id: 'q1', prompt: 'Work auth?', answer: 'Yes, contact ada@lovelace.dev' },
+            ],
           },
         });
         seedCandidate(db, {
@@ -105,7 +121,14 @@ describe('shareable hiring manager review links', () => {
           reasoning: {
             matched_skills: ['TypeScript', 'PostgreSQL'],
             gaps: ['Kubernetes'],
-            score_breakdown: { technical_score: 36, experience_score: 20, architecture_score: 16, leadership_score: 8, education_score: 8, total_score: 88 },
+            score_breakdown: {
+              technical_score: 36,
+              experience_score: 20,
+              architecture_score: 16,
+              leadership_score: 8,
+              education_score: 8,
+              total_score: 88,
+            },
           },
           status: 'shortlisted',
         });

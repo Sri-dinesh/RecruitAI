@@ -49,9 +49,7 @@ export function createInterviewsRouter(options: InterviewsRouterOptions = {}): R
       ...(options.evaluationService === undefined
         ? {}
         : { evaluationService: options.evaluationService }),
-      ...(options.paymentService === undefined
-        ? {}
-        : { paymentService: options.paymentService }),
+      ...(options.paymentService === undefined ? {} : { paymentService: options.paymentService }),
     });
   const auth =
     options.auth ?? (options.config ? requireAuth({ config: options.config }) : requireAuth());

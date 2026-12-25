@@ -119,7 +119,8 @@ describe('public job application portal', () => {
         const express = (await import('express')).default;
         const { createApiRouter } = await import('../src/routes/index.js');
         const { jsonBodyParser } = await import('../src/middleware/json-body.js');
-        const { errorHandler, notFoundHandler } = await import('../src/middleware/error-handler.js');
+        const { errorHandler, notFoundHandler } =
+          await import('../src/middleware/error-handler.js');
 
         const app = express();
         app.use(jsonBodyParser);
@@ -136,7 +137,9 @@ describe('public job application portal', () => {
         app.use(errorHandler);
 
         // Disabled by default -> public GET 404
-        const initialCfg = await request(app).get(`/api/sessions/${SESSION_ONE}/portal`).expect(200);
+        const initialCfg = await request(app)
+          .get(`/api/sessions/${SESSION_ONE}/portal`)
+          .expect(200);
         assert.equal(initialCfg.body.enabled, false);
         await request(app).get(`/api/public/jobs/${JOB_ONE}`).expect(404);
 
@@ -148,7 +151,12 @@ describe('public job application portal', () => {
             headline: 'Senior Platform Engineer',
             send_confirmation_email: true,
             custom_questions: [
-              { id: 'q_auth', prompt: 'Authorized to work in India?', type: 'yes_no', required: true },
+              {
+                id: 'q_auth',
+                prompt: 'Authorized to work in India?',
+                type: 'yes_no',
+                required: true,
+              },
               { id: 'q_note', prompt: 'Anything else to share?', type: 'text', required: false },
             ],
           })
@@ -162,7 +170,9 @@ describe('public job application portal', () => {
         await request(app).get(`/api/public/jobs/${JOB_ONE}?k=wrong-token`).expect(403);
 
         // Valid token returns strictly sanitized job payload
-        const publicJob = await request(app).get(`/api/public/jobs/${JOB_ONE}?k=${token}`).expect(200);
+        const publicJob = await request(app)
+          .get(`/api/public/jobs/${JOB_ONE}?k=${token}`)
+          .expect(200);
         assert.equal(publicJob.body.role, 'Senior Platform Engineer');
         assert.equal(publicJob.body.company_name, 'Acme Hiring');
         assert.equal('user_id' in publicJob.body, false);
@@ -177,7 +187,11 @@ describe('public job application portal', () => {
           .field('name', 'Ada Lovelace')
           .field('email', 'ada@example.com')
           .field('consent', 'false')
-          .attach('resume', Buffer.from('Senior TypeScript engineer resume text with details'), 'ada.txt')
+          .attach(
+            'resume',
+            Buffer.from('Senior TypeScript engineer resume text with details'),
+            'ada.txt',
+          )
           .expect(422);
 
         // Missing required screening question -> 400
@@ -188,7 +202,11 @@ describe('public job application portal', () => {
           .field('email', 'ada@example.com')
           .field('consent', 'true')
           .field('answers_json', JSON.stringify({}))
-          .attach('resume', Buffer.from('Senior TypeScript engineer resume text with details'), 'ada.txt')
+          .attach(
+            'resume',
+            Buffer.from('Senior TypeScript engineer resume text with details'),
+            'ada.txt',
+          )
           .expect(400);
 
         // Honeypot filled -> silent 201, zero DB writes, zero emails, zero credit burn
@@ -215,7 +233,11 @@ describe('public job application portal', () => {
           .field('linkedin_url', 'https://linkedin.com/in/ada')
           .field('consent', 'true')
           .field('answers_json', JSON.stringify({ q_auth: 'Yes', q_note: 'Available immediately' }))
-          .attach('resume', Buffer.from('Built production TypeScript APIs for three years in Bengaluru.'), 'ada.txt')
+          .attach(
+            'resume',
+            Buffer.from('Built production TypeScript APIs for three years in Bengaluru.'),
+            'ada.txt',
+          )
           .expect(201);
         assert.equal(applyRes.body.status, 'received');
         assert.equal(applyRes.body.confirmation_email_sent, true);
@@ -246,7 +268,9 @@ describe('public job application portal', () => {
         assert.notEqual(rotated.body.token, token);
         assert.equal(rotated.body.portal_applicant_count, 1);
         await request(app).get(`/api/public/jobs/${JOB_ONE}?k=${token}`).expect(403);
-        await request(app).get(`/api/public/jobs/${JOB_ONE}?k=${String(rotated.body.token)}`).expect(200);
+        await request(app)
+          .get(`/api/public/jobs/${JOB_ONE}?k=${String(rotated.body.token)}`)
+          .expect(200);
 
         // Cross-tenant isolation: another recruiter cannot read this portal config
         await withPhase15(
@@ -273,7 +297,8 @@ describe('public job application portal', () => {
         const express = (await import('express')).default;
         const { createApiRouter } = await import('../src/routes/index.js');
         const { jsonBodyParser } = await import('../src/middleware/json-body.js');
-        const { errorHandler, notFoundHandler } = await import('../src/middleware/error-handler.js');
+        const { errorHandler, notFoundHandler } =
+          await import('../src/middleware/error-handler.js');
 
         const app = express();
         app.use(jsonBodyParser);
@@ -316,9 +341,11 @@ describe('public job application portal', () => {
       async ({ db, store, paymentService }) => {
         const { portalService } = holder.setup(db, store, paymentService);
         const express = (await import('express')).default;
-        const { createPublicPortalRouter, createPortalManagementRouter } = await import('../src/routes/portal.js');
+        const { createPublicPortalRouter, createPortalManagementRouter } =
+          await import('../src/routes/portal.js');
         const { jsonBodyParser } = await import('../src/middleware/json-body.js');
-        const { errorHandler, notFoundHandler } = await import('../src/middleware/error-handler.js');
+        const { errorHandler, notFoundHandler } =
+          await import('../src/middleware/error-handler.js');
         const { requireAuth } = await import('../src/middleware/auth.js');
 
         const app = express();
@@ -349,10 +376,19 @@ describe('public job application portal', () => {
         const token = String(cfg.body.token);
 
         // 1st and 2nd hit allowed (even with invalid form -> 400/422)
-        await request(app).post(`/api/public/jobs/${JOB_ONE}/apply?k=${token}`).send({}).expect(422);
-        await request(app).post(`/api/public/jobs/${JOB_ONE}/apply?k=${token}`).send({}).expect(422);
+        await request(app)
+          .post(`/api/public/jobs/${JOB_ONE}/apply?k=${token}`)
+          .send({})
+          .expect(422);
+        await request(app)
+          .post(`/api/public/jobs/${JOB_ONE}/apply?k=${token}`)
+          .send({})
+          .expect(422);
         // 3rd burst attempt rejected by limiter
-        const limited = await request(app).post(`/api/public/jobs/${JOB_ONE}/apply?k=${token}`).send({}).expect(429);
+        const limited = await request(app)
+          .post(`/api/public/jobs/${JOB_ONE}/apply?k=${token}`)
+          .send({})
+          .expect(429);
         assert.ok(limited.headers['retry-after']);
       },
       { credits: 10 },

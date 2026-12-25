@@ -11,10 +11,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import type { Candidate } from '../schemas/candidate.js';
 import { jobDescriptionSchema } from '../schemas/jd.js';
-import {
-  parseStoredKnockoutRules,
-  parseStoredRubricWeights,
-} from '../schemas/rubric.js';
+import { parseStoredKnockoutRules, parseStoredRubricWeights } from '../schemas/rubric.js';
 import { analyzeJdRealityCheck } from '../services/jd-reality-check.js';
 import { evaluateCandidateDetailed } from '../services/matching.js';
 import {
@@ -157,7 +154,12 @@ export function createJdInsightsRouter(options: JdInsightsRouterOptions = {}): R
         await persistCandidateEvaluation(store, userId, jobId, entry, detailed, rubricVersion);
       }
 
-      const realityCheck = analyzeJdRealityCheck(nextJd, updatedModels, knockoutRules, updatedScores);
+      const realityCheck = analyzeJdRealityCheck(
+        nextJd,
+        updatedModels,
+        knockoutRules,
+        updatedScores,
+      );
       res.json({
         status: 'applied',
         adjustment: body,

@@ -50,7 +50,9 @@ function round1(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
-function buildRankMap(items: ReadonlyArray<{ candidateId: string; score: number; name: string }>): Map<string, number> {
+function buildRankMap(
+  items: ReadonlyArray<{ candidateId: string; score: number; name: string }>,
+): Map<string, number> {
   const sorted = [...items].sort((a, b) => {
     if (b.score !== a.score) {
       return b.score - a.score;

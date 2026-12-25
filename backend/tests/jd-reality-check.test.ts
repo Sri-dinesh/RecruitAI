@@ -97,7 +97,9 @@ describe('analyzeJdRealityCheck (unit)', () => {
         (r) => r.type === 'move_skill_to_preferred' && r.skill === 'Kubernetes',
       ),
     );
-    assert.ok(report.knockout_attrition.some((k) => k.rule === 'must_have_skills' && k.flagged_count === 4));
+    assert.ok(
+      report.knockout_attrition.some((k) => k.rule === 'must_have_skills' && k.flagged_count === 4),
+    );
   });
 });
 
@@ -113,8 +115,22 @@ describe('JD insights HTTP routes', () => {
             preferred_skills: [],
             experience_years: 6,
             public_portal: { enabled: true, token: 'keep-me-safe' },
-            review_links: [{ id: 'rl-1', label: 'Keep', token_hash: 'abc', expires_at: '2027-01-01T00:00:00Z', created_at: '2026-12-01T00:00:00Z' }],
-            rubric_weights: { technical: 40, experience: 20, architecture: 15, leadership: 15, education: 10 },
+            review_links: [
+              {
+                id: 'rl-1',
+                label: 'Keep',
+                token_hash: 'abc',
+                expires_at: '2027-01-01T00:00:00Z',
+                created_at: '2026-12-01T00:00:00Z',
+              },
+            ],
+            rubric_weights: {
+              technical: 40,
+              experience: 20,
+              architecture: 15,
+              leadership: 15,
+              education: 10,
+            },
           },
         });
         seedSession(db, { id: SESSION_ONE, jobId: JOB_ONE });
@@ -126,13 +142,25 @@ describe('JD insights HTTP routes', () => {
             skills: ['TypeScript'],
             experience_years: 3,
             status: 'shortlisted',
-            recruiter_notes: [{ id: 'n1', content: 'Keep note', author: 'recruiter', created_at: '2026-12-01T00:00:00Z' }],
+            recruiter_notes: [
+              {
+                id: 'n1',
+                content: 'Keep note',
+                author: 'recruiter',
+                created_at: '2026-12-01T00:00:00Z',
+              },
+            ],
           },
         });
         seedCandidate(db, {
           id: CANDIDATE_TWO,
           name: 'Grace Hopper',
-          metadata: { session_id: SESSION_ONE, skills: ['TypeScript'], experience_years: 4, status: 'new' },
+          metadata: {
+            session_id: SESSION_ONE,
+            skills: ['TypeScript'],
+            experience_years: 4,
+            status: 'new',
+          },
         });
         seedApplication(db, {
           id: APPLICATION_ONE,
@@ -147,9 +175,9 @@ describe('JD insights HTTP routes', () => {
           .get(`/api/sessions/${SESSION_ONE}/jd/reality-check`)
           .expect(200);
         assert.equal(initial.body.total_candidates, 2);
-        const jq = (initial.body.required_skills as Array<{ skill: string; severity: string }>).find(
-          (s) => s.skill === 'jQuery',
-        );
+        const jq = (
+          initial.body.required_skills as Array<{ skill: string; severity: string }>
+        ).find((s) => s.skill === 'jQuery');
         assert.equal(jq?.severity, 'bottleneck');
 
         // Move jQuery -> Preferred

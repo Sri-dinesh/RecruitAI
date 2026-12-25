@@ -103,7 +103,10 @@ export function parseStoredReviewLinks(raw: unknown): StoredReviewLink[] {
       : [];
     links.push({
       id,
-      label: typeof rec['label'] === 'string' && rec['label'].trim() ? rec['label'].trim() : 'Shortlist Review',
+      label:
+        typeof rec['label'] === 'string' && rec['label'].trim()
+          ? rec['label'].trim()
+          : 'Shortlist Review',
       token_hash: tokenHash,
       token_hint: typeof rec['token_hint'] === 'string' ? rec['token_hint'] : '',
       candidate_ids: candidateIds,

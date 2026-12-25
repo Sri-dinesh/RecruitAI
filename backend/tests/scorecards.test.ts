@@ -230,9 +230,7 @@ describe('interview scorecards HTTP routes', () => {
         // Cross-tenant isolation
         await withPhase15(
           async ({ app: otherApp }) => {
-            await request(otherApp)
-              .get(`/api/interviews/${INTERVIEW_ONE}/scorecards`)
-              .expect(404);
+            await request(otherApp).get(`/api/interviews/${INTERVIEW_ONE}/scorecards`).expect(404);
           },
           {
             config: {

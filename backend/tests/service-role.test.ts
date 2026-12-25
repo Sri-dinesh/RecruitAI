@@ -11,7 +11,9 @@ import {
   type RedisJobManagerMode,
 } from '../src/jobs/redis-job-manager.js';
 
-function baseProdEnv(overrides: Record<string, string | undefined> = {}): Record<string, string | undefined> {
+function baseProdEnv(
+  overrides: Record<string, string | undefined> = {},
+): Record<string, string | undefined> {
   return {
     ENVIRONMENT: 'production',
     NODE_ENV: 'production',
@@ -126,10 +128,7 @@ describe('API vs Worker RedisChatJobManager modes', () => {
       return {
         redis: makeMinimalRedisClient(),
         subscriber: opts.mode === 'consumer' ? null : makeMinimalRedisClient(),
-        queue:
-          opts.mode === 'consumer'
-            ? null
-            : { add: async () => ({}), close: async () => {} },
+        queue: opts.mode === 'consumer' ? null : { add: async () => ({}), close: async () => {} },
         worker:
           opts.mode === 'producer'
             ? null
@@ -169,7 +168,8 @@ describe('API vs Worker RedisChatJobManager modes', () => {
     const job = await manager.createJob('user-1', 'sess-1');
 
     await assert.rejects(
-      () => manager.startJob(job.job_id, { session_id: 'sess-1', user_id: 'user-1', message: 'hi' }),
+      () =>
+        manager.startJob(job.job_id, { session_id: 'sess-1', user_id: 'user-1', message: 'hi' }),
       /consumer-only mode/,
     );
 

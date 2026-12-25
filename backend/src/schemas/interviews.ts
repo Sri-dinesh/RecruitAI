@@ -110,12 +110,7 @@ export type ListInterviewsQuery = z.infer<typeof listInterviewsQuerySchema>;
 
 export const MAX_SCORECARDS_PER_INTERVIEW = 25;
 
-export const SCORECARD_DECISIONS = [
-  'strong_hire',
-  'hire',
-  'no_hire',
-  'strong_no_hire',
-] as const;
+export const SCORECARD_DECISIONS = ['strong_hire', 'hire', 'no_hire', 'strong_no_hire'] as const;
 export type ScorecardDecision = (typeof SCORECARD_DECISIONS)[number];
 
 export const SCORECARD_COMPETENCIES = [
@@ -181,12 +176,7 @@ export interface ScorecardCalibrationSummary {
   readonly avg_by_competency: Readonly<Record<ScorecardCompetency, number>>;
   readonly decision_counts: Readonly<Record<ScorecardDecision, number>>;
   readonly consensus_label:
-    | 'Pending'
-    | 'Strong Hire'
-    | 'Hire'
-    | 'Split Panel'
-    | 'No Hire'
-    | 'Strong No Hire';
+    'Pending' | 'Strong Hire' | 'Hire' | 'Split Panel' | 'No Hire' | 'Strong No Hire';
   readonly disagreement_detected: boolean;
   readonly disagreement_reasons: readonly string[];
 }

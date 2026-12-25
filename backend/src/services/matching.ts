@@ -402,7 +402,9 @@ export function calculate5PillarScore(
   };
 }
 
-function buildCandidateSkillSet(candidateSkills: readonly string[] | null | undefined): Set<string> {
+function buildCandidateSkillSet(
+  candidateSkills: readonly string[] | null | undefined,
+): Set<string> {
   const normalizedSet = new Set<string>();
   for (const skill of candidateSkills ?? []) {
     normalizedSet.add(normalizeSkill(skill));

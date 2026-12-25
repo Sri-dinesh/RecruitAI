@@ -11,12 +11,7 @@ import { createSqliteWorkspaceStore } from '../src/db/workspace-store.js';
 import { IngestionService } from '../src/services/ingestion-service.js';
 import { createPaymentService } from '../src/services/payment-service.js';
 import { parseStructuredResume } from '../src/services/resume-parser.js';
-import {
-  CANDIDATE_ONE,
-  USER_ID,
-  seedCandidate,
-  withPhase15,
-} from './phase15-helpers.js';
+import { CANDIDATE_ONE, USER_ID, seedCandidate, withPhase15 } from './phase15-helpers.js';
 
 function devConfig(): AppConfig {
   return loadConfig({
