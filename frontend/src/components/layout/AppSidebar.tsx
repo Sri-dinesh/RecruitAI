@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -63,6 +63,31 @@ export default function AppSidebar({ onOpenSettings, isOpenMobile, onCloseMobile
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
 
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      try {
+        if (window.localStorage.getItem('recruitai_sidebar_collapsed') === '1') {
+          setIsCollapsed(true);
+        }
+      } catch {
+        // storage unavailable
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  const toggleCollapsed = () => {
+    setIsCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('recruitai_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // storage unavailable
+      }
+      return next;
+    });
+  };
+
   const getBadge = (key?: string) => {
     if (key === 'candidates' && candidates.length > 0) return candidates.length;
     if (key === 'interviews' && scheduledInterviews.length > 0) return scheduledInterviews.length;
@@ -87,7 +112,7 @@ export default function AppSidebar({ onOpenSettings, isOpenMobile, onCloseMobile
           </div>
           <button
             type="button"
-            onClick={() => setIsCollapsed(!isCollapsed)}
+            onClick={toggleCollapsed}
             className="hidden md:flex p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
             title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >

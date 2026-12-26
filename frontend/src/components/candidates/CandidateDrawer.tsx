@@ -5,9 +5,10 @@ import {
   X, Sparkles, Star, Briefcase, GraduationCap, MapPin, 
   Mail, Phone, ExternalLink, Award, CheckCircle2, XCircle, 
   Send, Calendar, AlertTriangle, FileText, MessageSquare, History, ShieldAlert, ShieldCheck,
-  ChevronLeft, ChevronRight
+  ChevronLeft, ChevronRight, Copy, Check
 } from 'lucide-react';
 import { useRecruitment, Candidate, type InterviewPrepKit, type RubricWeights } from '@/context/RecruitmentContext';
+import { useToast } from '@/context/ToastContext';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import Link from 'next/link';
 import { getStageMeta, PIPELINE_STAGE_LIST } from './stageMeta';
@@ -37,8 +38,10 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
     maskPhone,
     isBlindHiring 
   } = useRecruitment();
+  const toast = useToast();
 
   const [newNoteText, setNewNoteText] = useState('');
+  const [copiedBrief, setCopiedBrief] = useState(false);
   const [isSavingNote, setIsSavingNote] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
   const [showRejectModal, setShowRejectModal] = useState(false);
@@ -199,8 +202,36 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
       }
       setPrepKitState({ isOpen: true, kit: data.prep_kit, isLoading: false });
       void refreshCredits();
-    } catch {
+    } catch (err) {
       setPrepKitState({ isOpen: false, kit: null, isLoading: false });
+      toast.error(err instanceof Error ? err.message : 'Could not generate interview prep kit.');
+    }
+  };
+
+  const handleCopyBrief = async () => {
+    const score = typeof activeCandidate.match_score === 'number' ? `${Math.round(activeCandidate.match_score)}%` : 'N/A';
+    const matched = (activeCandidate.matched_skills ?? []).join(', ') || 'None';
+    const gaps = (activeCandidate.gaps ?? []).join(', ') || 'None';
+    const gate = knockoutEval ? (knockoutEval.status === 'passed' ? 'Passed' : `Flagged (${knockoutEval.failed_reasons.join('; ')})`) : 'Not evaluated';
+    const latestNote = recruiterNotes.length > 0 ? recruiterNotes[recruiterNotes.length - 1]?.content : null;
+
+    const lines = [
+      `${displayName} — ${activeCandidate.headline || 'Candidate Profile'}`,
+      `Stage: ${stageMeta.label} | Match Score: ${score} | Experience: ${activeCandidate.experience_years ?? 0} yrs`,
+      ...(isBlindHiring ? [] : [`Contact: ${displayEmail || 'N/A'}${displayPhone ? ` • ${displayPhone}` : ''}`]),
+      `Knockout Gate: ${gate}`,
+      `Matched Skills: ${matched}`,
+      `Gaps: ${gaps}`,
+      ...(latestNote ? [`Latest Note: ${latestNote}`] : []),
+    ];
+
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedBrief(true);
+      toast.success(isBlindHiring ? 'Redacted candidate brief copied.' : 'Candidate brief copied to clipboard.');
+      setTimeout(() => setCopiedBrief(false), 2000);
+    } catch {
+      toast.error('Clipboard is unavailable in this browser.');
     }
   };
 
@@ -263,6 +294,15 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
                 </button>
               </div>
             )}
+            <button
+              type="button"
+              onClick={() => void handleCopyBrief()}
+              className="p-2 text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 border border-slate-200 bg-white rounded-xl transition shrink-0 cursor-pointer"
+              title={isBlindHiring ? 'Copy redacted candidate brief' : 'Copy candidate brief for Slack/email'}
+              aria-label="Copy candidate brief"
+            >
+              {copiedBrief ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+            </button>
             <button 
               onClick={handleClose}
               className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-xl transition shrink-0 cursor-pointer"

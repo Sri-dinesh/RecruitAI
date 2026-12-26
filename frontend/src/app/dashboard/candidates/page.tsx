@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import { 
   Users, 
@@ -59,8 +59,45 @@ export default function CandidatesPage() {
   const [selectedStatusTab, setSelectedStatusTab] = useState<'all' | CandidateStatus>('all');
   const [minScore, setMinScore] = useState<number>(0);
   const [gateFilter, setGateFilter] = useState<'all' | 'passed' | 'flagged'>('all');
+  const [sortBy, setSortBy] = useState<'score_desc' | 'score_asc' | 'exp_desc' | 'name_asc'>('score_desc');
   const [viewMode, setViewMode] = useState<'pipeline' | 'grid' | 'table'>('pipeline');
   const [isUploading, setIsUploading] = useState(false);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      try {
+        const stored = window.localStorage.getItem('recruitai_candidates_view_mode');
+        if (stored === 'pipeline' || stored === 'grid' || stored === 'table') {
+          setViewMode(stored);
+        }
+      } catch {
+        // storage unavailable
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  const updateViewMode = (mode: 'pipeline' | 'grid' | 'table') => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem('recruitai_candidates_view_mode', mode);
+    } catch {
+      // storage unavailable
+    }
+  };
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    selectedStatusTab !== 'all' ||
+    minScore > 0 ||
+    gateFilter !== 'all';
+
+  const clearAllFilters = () => {
+    setSearchQuery('');
+    setSelectedStatusTab('all');
+    setMinScore(0);
+    setGateFilter('all');
+  };
   const [uploadFeedback, setUploadFeedback] = useState<string | null>(null);
   const [showAtsExport, setShowAtsExport] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -74,9 +111,9 @@ export default function CandidatesPage() {
   const getEffectiveStatus = (cand: Candidate): CandidateStatus =>
     candidateStatuses[cand.candidate_id] ?? cand.status ?? 'new';
 
-  // Filter candidates
+  // Filter & sort candidates
   const filteredCandidates = useMemo(() => {
-    return candidates.filter((c) => {
+    const matching = candidates.filter((c) => {
       // Score filter
       const score = c.match_score || 0;
       if (score < minScore) return false;
@@ -93,10 +130,10 @@ export default function CandidatesPage() {
         if (status !== selectedStatusTab) return false;
       }
 
-      // Search query filter (name, skills, headline)
+      // Search query filter (skills/title always; name only when Blind Mode is off)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const nameMatch = (c.name || '').toLowerCase().includes(q);
+        const nameMatch = isBlindHiring ? false : (c.name || '').toLowerCase().includes(q);
         const headlineMatch = (c.headline || '').toLowerCase().includes(q);
         const skillsMatch = (c.matched_skills || c.skills || []).some(s => s.toLowerCase().includes(q));
         if (!nameMatch && !headlineMatch && !skillsMatch) return false;
@@ -104,7 +141,18 @@ export default function CandidatesPage() {
 
       return true;
     });
-  }, [candidates, candidateStatuses, selectedStatusTab, minScore, gateFilter, searchQuery]);
+
+    return [...matching].sort((a, b) => {
+      if (sortBy === 'score_asc') return (a.match_score ?? 0) - (b.match_score ?? 0);
+      if (sortBy === 'exp_desc') return (b.experience_years ?? 0) - (a.experience_years ?? 0);
+      if (sortBy === 'name_asc') {
+        const nameA = isBlindHiring ? maskName(a.name, a.candidate_id) : (a.name || '');
+        const nameB = isBlindHiring ? maskName(b.name, b.candidate_id) : (b.name || '');
+        return nameA.localeCompare(nameB);
+      }
+      return (b.match_score ?? 0) - (a.match_score ?? 0);
+    });
+  }, [candidates, candidateStatuses, selectedStatusTab, minScore, gateFilter, searchQuery, sortBy, isBlindHiring, maskName]);
 
   // Tab counts
   const counts = useMemo(() => {
@@ -311,21 +359,21 @@ export default function CandidatesPage() {
             {/* View Mode Toggle */}
             <div className="flex items-center bg-slate-100 p-1 rounded-xl shrink-0">
               <button
-                onClick={() => setViewMode('pipeline')}
+                onClick={() => updateViewMode('pipeline')}
                 className={`p-1.5 rounded-lg transition cursor-pointer ${viewMode === 'pipeline' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
                 title="Pipeline Board"
               >
                 <Columns3 className="w-4 h-4" />
               </button>
               <button
-                onClick={() => setViewMode('grid')}
+                onClick={() => updateViewMode('grid')}
                 className={`p-1.5 rounded-lg transition cursor-pointer ${viewMode === 'grid' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
                 title="Grid View"
               >
                 <LayoutGrid className="w-4 h-4" />
               </button>
               <button
-                onClick={() => setViewMode('table')}
+                onClick={() => updateViewMode('table')}
                 className={`p-1.5 rounded-lg transition cursor-pointer ${viewMode === 'table' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
                 title="Table View"
               >
@@ -384,11 +432,39 @@ export default function CandidatesPage() {
             </div>
           </div>
 
-          {isBlindHiring && (
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
-              <Eye className="w-3.5 h-3.5 text-amber-600" /> Blind Hiring Mode Active (Names & Contact Masked)
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-3 ml-auto">
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              aria-label="Sort candidates"
+              className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 focus:outline-none focus:border-indigo-500 cursor-pointer"
+            >
+              <option value="score_desc">Sort: Score (High → Low)</option>
+              <option value="score_asc">Sort: Score (Low → High)</option>
+              <option value="exp_desc">Sort: Experience (High → Low)</option>
+              <option value="name_asc">Sort: Name (A → Z)</option>
+            </select>
+
+            <span className="text-[11px] font-medium text-slate-400 tabular-nums">
+              Showing {filteredCandidates.length} of {candidates.length}
+            </span>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-2.5 py-1 rounded-lg transition cursor-pointer"
+              >
+                Clear filters
+              </button>
+            )}
+
+            {isBlindHiring && (
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
+                <Eye className="w-3.5 h-3.5 text-amber-600" /> Blind Hiring Mode Active (Names & Contact Masked)
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -472,14 +548,11 @@ export default function CandidatesPage() {
           <p className="text-xs text-slate-400 max-w-sm mx-auto">
             Try adjusting your search query, status tab, or minimum fit score threshold.
           </p>
-          {(searchQuery || minScore > 0 || selectedStatusTab !== 'all') && (
+          {hasActiveFilters && (
             <button
-              onClick={() => {
-                setSearchQuery('');
-                setMinScore(0);
-                setSelectedStatusTab('all');
-              }}
-              className="mt-2 text-xs font-bold text-indigo-600 hover:text-indigo-800 transition"
+              type="button"
+              onClick={clearAllFilters}
+              className="mt-2 text-xs font-bold text-indigo-600 hover:text-indigo-800 transition cursor-pointer"
             >
               Reset Filters
             </button>
