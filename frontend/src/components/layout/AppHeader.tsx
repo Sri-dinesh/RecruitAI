@@ -10,7 +10,8 @@ import {
   Eye, 
   EyeOff, 
   FileText,
-  Activity
+  Activity,
+  Search
 } from 'lucide-react';
 import { useRecruitment } from '@/context/RecruitmentContext';
 import { useAuth } from '@/context/AuthContext';
@@ -19,6 +20,7 @@ interface AppHeaderProps {
   onOpenMobileMenu: () => void;
   onOpenSettings: () => void;
   onOpenBilling?: () => void;
+  onOpenCommandPalette?: () => void;
 }
 
 const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
@@ -31,7 +33,7 @@ const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
   '/dashboard/outreach': { title: 'Outreach & Dispatcher', subtitle: 'Context-aware candidate email drafting and human-gated outreach dispatch' },
 };
 
-export default function AppHeader({ onOpenMobileMenu, onOpenSettings, onOpenBilling }: AppHeaderProps) {
+export default function AppHeader({ onOpenMobileMenu, onOpenSettings, onOpenBilling, onOpenCommandPalette }: AppHeaderProps) {
   const pathname = usePathname() || '/dashboard';
   const { isBlindHiring, setIsBlindHiring, apiConnected, jd, creditsRemaining } = useRecruitment();
   const { profile } = useAuth();
@@ -73,6 +75,23 @@ export default function AppHeader({ onOpenMobileMenu, onOpenSettings, onOpenBill
 
       {/* Right: Actions, Blind Mode, Health Badge, Settings */}
       <div className="flex items-center gap-2 shrink-0">
+        {/* Quick Command Palette Trigger */}
+        {onOpenCommandPalette && (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="hidden sm:flex items-center gap-2 bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-700 border border-slate-200 rounded-xl px-2.5 py-1.5 text-[11px] font-medium transition-all cursor-pointer"
+            title="Quick jump & search (Cmd+K / Ctrl+K)"
+            aria-label="Open command palette"
+          >
+            <Search className="w-3.5 h-3.5 text-slate-400" />
+            <span className="hidden lg:inline">Search…</span>
+            <kbd className="font-mono text-[10px] font-semibold text-slate-400 bg-white border border-slate-200 rounded px-1 py-0.25">
+              ⌘K
+            </kbd>
+          </button>
+        )}
+
         {/* Blind Hiring Mode Toggle */}
         <button
           type="button"

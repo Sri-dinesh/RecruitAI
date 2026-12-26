@@ -1,19 +1,32 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { RecruitmentProvider } from '@/context/RecruitmentContext';
 import AppSidebar from '@/components/layout/AppSidebar';
 import AppHeader from '@/components/layout/AppHeader';
+import CommandPalette from '@/components/layout/CommandPalette';
 import ProfileModal from '@/components/ProfileModal';
 import CandidateDrawer from '@/components/candidates/CandidateDrawer';
 
 function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
   const [isOpenMobile, setIsOpenMobile] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [profileModalTab, setProfileModalTab] = useState<'profile' | 'preferences' | 'billing' | 'notifications' | 'security'>('profile');
   const pathname = usePathname();
   const isCopilot = pathname === '/dashboard/copilot';
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const handleOpenSettings = () => {
     setProfileModalTab('preferences');
@@ -41,6 +54,7 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
           onOpenMobileMenu={() => setIsOpenMobile(true)}
           onOpenSettings={handleOpenSettings}
           onOpenBilling={handleOpenBilling}
+          onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         />
 
         {/* Page Content Area */}
@@ -59,6 +73,14 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
 
       {/* Slide-out Candidate Inspector Drawer */}
       <CandidateDrawer />
+
+      {/* Global Quick-Jump Command Palette (Cmd+K / Ctrl+K) */}
+      <CommandPalette
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        onOpenSettings={handleOpenSettings}
+        onOpenBilling={handleOpenBilling}
+      />
 
       {/* Profile & Recruiter Preferences Modal */}
       <ProfileModal 
