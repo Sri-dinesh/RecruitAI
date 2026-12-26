@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { 
   X, Sparkles, Star, Briefcase, GraduationCap, MapPin, 
   Mail, Phone, ExternalLink, Award, CheckCircle2, XCircle, 
-  Send, Calendar, AlertTriangle, FileText, MessageSquare, History, ShieldAlert, ShieldCheck
+  Send, Calendar, AlertTriangle, FileText, MessageSquare, History, ShieldAlert, ShieldCheck,
+  ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { useRecruitment, Candidate, type InterviewPrepKit, type RubricWeights } from '@/context/RecruitmentContext';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
@@ -21,6 +22,7 @@ interface CandidateDrawerProps {
 
 export default function CandidateDrawer({ candidate: propCandidate, onClose: propOnClose }: CandidateDrawerProps) {
   const { 
+    candidates,
     inspectedCandidate, 
     setInspectedCandidate, 
     activeSessionId,
@@ -56,6 +58,47 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
     onEscape: handleClose,
     autoFocus: true,
   });
+
+  // Only show the stepper when using global context inspection (not a fixed prop preview).
+  const canStep = propCandidate === undefined && candidates.length > 1 && !!activeCandidate;
+  const currentIndex = canStep
+    ? candidates.findIndex((c) => c.candidate_id === activeCandidate.candidate_id)
+    : -1;
+
+  const stepCandidate = useCallback(
+    (delta: -1 | 1) => {
+      if (currentIndex === -1 || candidates.length < 2) return;
+      const nextIndex = (currentIndex + delta + candidates.length) % candidates.length;
+      const next = candidates[nextIndex];
+      if (!next) return;
+      setSelectedEvidenceSkill(null);
+      setNoteError(null);
+      setShowRejectModal(false);
+      setInspectedCandidate(next);
+    },
+    [candidates, currentIndex, setInspectedCandidate],
+  );
+
+  useEffect(() => {
+    if (!canStep || currentIndex === -1 || showRejectModal || prepKitState.isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === 'ArrowRight' || event.key === 'j') {
+        event.preventDefault();
+        stepCandidate(1);
+      } else if (event.key === 'ArrowLeft' || event.key === 'k') {
+        event.preventDefault();
+        stepCandidate(-1);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [canStep, currentIndex, prepKitState.isOpen, showRejectModal, stepCandidate]);
 
   if (!activeCandidate) return null;
 
@@ -194,13 +237,40 @@ export default function CandidateDrawer({ candidate: propCandidate, onClose: pro
               </p>
             </div>
           </div>
-          <button 
-            onClick={handleClose}
-            className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-xl transition shrink-0 cursor-pointer"
-            aria-label="Close candidate drawer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {canStep && currentIndex !== -1 && (
+              <div className="hidden sm:flex items-center gap-1 mr-1 bg-white border border-slate-200 rounded-xl px-1 py-0.5">
+                <button
+                  type="button"
+                  onClick={() => stepCandidate(-1)}
+                  className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+                  title="Previous candidate (← or K)"
+                  aria-label="Previous candidate"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="text-[11px] font-mono font-bold text-slate-500 tabular-nums px-1">
+                  {currentIndex + 1} / {candidates.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => stepCandidate(1)}
+                  className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+                  title="Next candidate (→ or J)"
+                  aria-label="Next candidate"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+            <button 
+              onClick={handleClose}
+              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-xl transition shrink-0 cursor-pointer"
+              aria-label="Close candidate drawer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Scrollable Content Body */}

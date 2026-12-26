@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { RecruitmentProvider } from '@/context/RecruitmentContext';
+import { ToastProvider } from '@/context/ToastContext';
 import AppSidebar from '@/components/layout/AppSidebar';
 import AppHeader from '@/components/layout/AppHeader';
 import CommandPalette from '@/components/layout/CommandPalette';
@@ -94,8 +95,10 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
-    <RecruitmentProvider>
-      <DashboardLayoutContent>{children}</DashboardLayoutContent>
-    </RecruitmentProvider>
+    <ToastProvider>
+      <RecruitmentProvider>
+        <DashboardLayoutContent>{children}</DashboardLayoutContent>
+      </RecruitmentProvider>
+    </ToastProvider>
   );
 }

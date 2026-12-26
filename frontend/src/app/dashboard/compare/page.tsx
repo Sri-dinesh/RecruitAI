@@ -25,6 +25,7 @@ import {
   Check,
 } from 'lucide-react';
 import { useRecruitment } from '@/context/RecruitmentContext';
+import { useToast } from '@/context/ToastContext';
 
 const MATRIX_GRID_COLS: Readonly<Record<number, string>> = {
   1: 'grid-cols-1',
@@ -43,6 +44,7 @@ export default function ComparePage() {
     evalNotes,
     jd
   } = useRecruitment();
+  const toast = useToast();
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [memoCopied, setMemoCopied] = useState(false);
@@ -93,9 +95,10 @@ export default function ComparePage() {
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
       setMemoCopied(true);
+      toast.success('Decision memo copied to clipboard.');
       setTimeout(() => setMemoCopied(false), 2000);
     } catch {
-      // clipboard unavailable
+      toast.error('Clipboard is unavailable in this browser.');
     }
   };
 
@@ -104,7 +107,7 @@ export default function ComparePage() {
       setSelectedIds(selectedIds.filter(i => i !== id));
     } else {
       if (selectedIds.length >= 4) {
-        alert('You can compare up to 4 candidates simultaneously.');
+        toast.warning('You can compare up to 4 candidates simultaneously.');
         return;
       }
       setSelectedIds([...selectedIds, id]);

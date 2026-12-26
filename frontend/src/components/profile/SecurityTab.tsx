@@ -19,6 +19,8 @@ import {
   Database
 } from 'lucide-react';
 import { fetchWithAuth } from '@/lib/apiClient';
+import { useToast } from '@/context/ToastContext';
+import ConfirmationModal from '@/components/ui/ConfirmationModal';
 
 export interface SecurityTabProps {
   userId?: string;
@@ -47,13 +49,16 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditResult, setAuditResult] = useState<any | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
+  const toast = useToast();
   const [retentionLoading, setRetentionLoading] = useState(false);
   const [retentionResult, setRetentionResult] = useState<any | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'delete_account' | 'run_retention' | null>(null);
 
   const handleCopyId = () => {
     if (userId) {
       navigator.clipboard.writeText(userId);
       setCopiedId(true);
+      toast.success('Recruiter ID copied to clipboard.');
       setTimeout(() => setCopiedId(false), 2000);
     }
   };
@@ -72,26 +77,30 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
-    } catch (e: any) {
-      alert(e.message || 'Export failed');
+      toast.success('GDPR data export downloaded.');
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Export failed');
     } finally {
       setExporting(false);
     }
   };
 
-  const handleDeleteAccount = async () => {
-    if (!confirm('GDPR Art.17 — This will permanently purge all campaigns, candidates, evaluations and your account. Irreversible. Continue?')) return;
-    if (!confirm('Final confirmation: type OK to proceed — this cannot be undone.')) return;
+  const handleDeleteAccount = () => {
+    setConfirmAction('delete_account');
+  };
+
+  const executeDeleteAccount = async () => {
+    setConfirmAction(null);
     setDeleting(true);
     try {
       const res = await fetchWithAuth('/api/privacy/user/account', { method: 'DELETE' });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        throw new Error(j.detail || `Deletion failed (${res.status})`);
+        throw new Error((j as { detail?: string }).detail || `Deletion failed (${res.status})`);
       }
       await onLogout();
-    } catch (e: any) {
-      alert(e.message || 'Deletion failed');
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Deletion failed');
     } finally {
       setDeleting(false);
     }
@@ -129,8 +138,12 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({
     }
   };
 
-  const handleRetentionRun = async () => {
-    if (!confirm('Run retention policy? Stale resumes (90d) and chats (365d) will be pruned per tenant. Continue?')) return;
+  const handleRetentionRun = () => {
+    setConfirmAction('run_retention');
+  };
+
+  const executeRetentionRun = async () => {
+    setConfirmAction(null);
     setRetentionLoading(true);
     try {
       const res = await fetchWithAuth('/api/privacy/retention/run', {
@@ -139,11 +152,12 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        throw new Error((j as any).detail || `Retention failed (${res.status})`);
+        throw new Error((j as { detail?: string }).detail || `Retention failed (${res.status})`);
       }
       setRetentionResult(await res.json());
-    } catch (e: any) {
-      alert(e.message || 'Retention run failed');
+      toast.success('Retention policy completed.');
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Retention run failed');
     } finally {
       setRetentionLoading(false);
     }
@@ -411,6 +425,27 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({
           <span>Sign Out</span>
         </button>
       </div>
+      <ConfirmationModal
+        isOpen={confirmAction === 'delete_account'}
+        title="Permanently Delete Account?"
+        message="GDPR Art.17 — This will permanently purge all campaigns, candidates, evaluations, and your account. This action cannot be undone."
+        confirmLabel="Delete Account"
+        variant="danger"
+        isConfirming={deleting}
+        onConfirm={() => void executeDeleteAccount()}
+        onCancel={() => setConfirmAction(null)}
+      />
+
+      <ConfirmationModal
+        isOpen={confirmAction === 'run_retention'}
+        title="Run Data Retention Policy?"
+        message="Stale raw resumes older than 90 days and chat messages older than 365 days will be pruned for this workspace."
+        confirmLabel="Run Retention"
+        variant="warning"
+        isConfirming={retentionLoading}
+        onConfirm={() => void executeRetentionRun()}
+        onCancel={() => setConfirmAction(null)}
+      />
     </div>
   );
 };
