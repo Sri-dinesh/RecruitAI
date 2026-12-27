@@ -1798,6 +1798,9 @@ export function createSqliteWorkspaceQueryStore(
         () => db.table('candidates').delete().eq('user_id', userId).execute(),
         () => db.table('chat_sessions').delete().eq('user_id', userId).execute(),
         () => db.table('jobs').delete().eq('user_id', userId).execute(),
+        () => db.table('credit_transactions').delete().eq('user_id', userId).execute(),
+        () => db.table('payment_orders').delete().eq('user_id', userId).execute(),
+        () => db.table('subscriptions').delete().eq('user_id', userId).execute(),
         () => db.table('processed_events').delete().eq('user_id', userId).execute(),
         () => db.table('users').delete().eq('id', userId).execute(),
       ];

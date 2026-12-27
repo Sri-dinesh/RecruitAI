@@ -1,11 +1,17 @@
 import { randomUUID } from 'node:crypto';
 
-import { and, desc, eq, gte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, notInArray, sql } from 'drizzle-orm';
 
 import { getConfig, type AppConfig } from '../config/index.js';
 import { getDb, type Database } from './client.js';
 import { getFallbackDatabase, type FallbackDatabase } from './fallback.js';
-import { creditTransactions, processedEvents, subscriptions, users } from './schema.js';
+import {
+  creditTransactions,
+  paymentOrders,
+  processedEvents,
+  subscriptions,
+  users,
+} from './schema.js';
 
 /**
  * Narrow data-access contract used by `services/payment-service.ts`.
@@ -76,6 +82,56 @@ export interface ProcessedEventInsert {
   readonly expiresAt: Date;
 }
 
+export type PaymentOrderStatus = 'created' | 'paid' | 'failed' | 'refunded';
+
+export interface PaymentOrderRecord {
+  readonly id: string;
+  readonly userId: string;
+  readonly planId: string;
+  readonly amount: number;
+  readonly currency: string;
+  readonly razorpayOrderId: string;
+  readonly razorpayPaymentId: string | null;
+  readonly status: PaymentOrderStatus;
+  readonly paidAt: TimestampValue;
+  readonly createdAt: TimestampValue;
+}
+
+export interface AtomicActivationInput {
+  readonly eventId: string;
+  readonly eventKind: 'verify' | 'webhook';
+  readonly expiresAt: Date;
+  readonly subscription: SubscriptionUpsert;
+  readonly creditsToAdd: number;
+  readonly transactionId: string;
+  readonly transactionReason: string;
+  readonly nowIso: string;
+}
+
+export interface AtomicActivationResult {
+  readonly applied: boolean;
+  readonly creditsBalance: number;
+}
+
+export interface AtomicRefundInput {
+  readonly eventId: string;
+  readonly expiresAt: Date;
+  readonly userId: string;
+  readonly razorpayOrderId: string | null;
+  readonly razorpayPaymentId: string | null;
+  readonly creditsToDeduct: number;
+  readonly isFullRefund?: boolean;
+  readonly transactionId: string;
+  readonly transactionReason: string;
+  readonly nowIso: string;
+}
+
+export interface AtomicRefundResult {
+  readonly applied: boolean;
+  readonly deducted: number;
+  readonly creditsBalance: number;
+}
+
 export interface PaymentStore {
   /** Current credit balance, or `undefined` when the user row is missing. */
   getCreditsBalance(userId: string): Promise<number | undefined>;
@@ -107,6 +163,31 @@ export interface PaymentStore {
    * already processed the same payment or event.
    */
   claimProcessedEvent(record: ProcessedEventInsert): Promise<boolean>;
+  /** Persist a newly created Razorpay order for authoritative server-side verification. */
+  createPaymentOrder?(record: PaymentOrderRecord): Promise<void>;
+  /** Look up an order by its Razorpay order id. */
+  getPaymentOrderByOrderId?(razorpayOrderId: string): Promise<PaymentOrderRecord | undefined>;
+  /** Look up an order by its Razorpay payment id (for refund webhooks lacking order_id). */
+  getPaymentOrderByPaymentId?(razorpayPaymentId: string): Promise<PaymentOrderRecord | undefined>;
+  /** Delete a claimed idempotency key when downstream processing failed transiently. */
+  releaseProcessedEvent?(eventId: string): Promise<void>;
+  /** Update the status (and optional payment id) of a persisted payment order. */
+  updatePaymentOrderStatus?(
+    razorpayOrderId: string,
+    status: PaymentOrderStatus,
+    razorpayPaymentId?: string | null,
+    paidAt?: TimestampValue,
+  ): Promise<void>;
+  /**
+   * Atomically claim the idempotency fence, save the subscription, increment
+   * `users.credits_balance` in SQL, record the ledger row, and mark the order paid.
+   */
+  activateSubscriptionAtomic?(input: AtomicActivationInput): Promise<AtomicActivationResult>;
+  /**
+   * Atomically claim the refund fence, deduct up to `creditsToDeduct` (clamped at 0),
+   * record the ledger row, and mark the order refunded.
+   */
+  processRefundAtomic?(input: AtomicRefundInput): Promise<AtomicRefundResult>;
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -326,6 +407,311 @@ export function createDrizzlePaymentStore(db: Database): PaymentStore {
         .returning({ id: processedEvents.id });
       return inserted.length > 0;
     },
+
+    async createPaymentOrder(record) {
+      // Ensure the user row exists before inserting payment_orders (FK user_id -> users.id).
+      await db
+        .insert(users)
+        .values({
+          id: record.userId,
+          email: `${record.userId}@recruitai.local`,
+          fullName: 'Recruiter',
+          role: 'recruiter',
+          creditsBalance: 10,
+        })
+        .onConflictDoNothing({ target: users.id });
+
+      await db
+        .insert(paymentOrders)
+        .values({
+          id: uuidOrGenerated(record.id),
+          userId: record.userId,
+          planId: record.planId,
+          amount: record.amount,
+          currency: record.currency,
+          razorpayOrderId: record.razorpayOrderId,
+          razorpayPaymentId: record.razorpayPaymentId,
+          status: record.status,
+          paidAt: asDate(record.paidAt),
+          createdAt: asDate(record.createdAt) ?? new Date(),
+        })
+        .onConflictDoNothing({ target: paymentOrders.razorpayOrderId });
+    },
+
+    async getPaymentOrderByOrderId(razorpayOrderId) {
+      const rows = await db
+        .select()
+        .from(paymentOrders)
+        .where(eq(paymentOrders.razorpayOrderId, razorpayOrderId))
+        .limit(1);
+      const row = rows[0];
+      if (!row) return undefined;
+      return {
+        id: row.id,
+        userId: row.userId,
+        planId: row.planId,
+        amount: Number(row.amount),
+        currency: row.currency,
+        razorpayOrderId: row.razorpayOrderId,
+        razorpayPaymentId: row.razorpayPaymentId,
+        status: row.status as PaymentOrderStatus,
+        paidAt: row.paidAt,
+        createdAt: row.createdAt,
+      };
+    },
+
+    async getPaymentOrderByPaymentId(razorpayPaymentId) {
+      const rows = await db
+        .select()
+        .from(paymentOrders)
+        .where(eq(paymentOrders.razorpayPaymentId, razorpayPaymentId))
+        .limit(1);
+      const row = rows[0];
+      if (!row) return undefined;
+      return {
+        id: row.id,
+        userId: row.userId,
+        planId: row.planId,
+        amount: Number(row.amount),
+        currency: row.currency,
+        razorpayOrderId: row.razorpayOrderId,
+        razorpayPaymentId: row.razorpayPaymentId,
+        status: row.status as PaymentOrderStatus,
+        paidAt: row.paidAt,
+        createdAt: row.createdAt,
+      };
+    },
+
+    async releaseProcessedEvent(eventId) {
+      await db.delete(processedEvents).where(eq(processedEvents.id, eventId));
+    },
+
+    async updatePaymentOrderStatus(razorpayOrderId, status, razorpayPaymentId, paidAt) {
+      const whereClause =
+        status === 'failed'
+          ? and(
+              eq(paymentOrders.razorpayOrderId, razorpayOrderId),
+              notInArray(paymentOrders.status, ['paid', 'refunded']),
+            )
+          : eq(paymentOrders.razorpayOrderId, razorpayOrderId);
+      await db
+        .update(paymentOrders)
+        .set({
+          status,
+          ...(razorpayPaymentId !== undefined ? { razorpayPaymentId } : {}),
+          ...(paidAt !== undefined ? { paidAt: asDate(paidAt) } : {}),
+          updatedAt: new Date(),
+        })
+        .where(whereClause);
+    },
+
+    async activateSubscriptionAtomic(input) {
+      const { subscription } = input;
+      return db.transaction(async (tx) => {
+        const claimed = await tx
+          .insert(processedEvents)
+          .values({
+            id: input.eventId,
+            kind: input.eventKind,
+            userId: subscription.userId,
+            expiresAt: input.expiresAt,
+          })
+          .onConflictDoNothing({ target: processedEvents.id })
+          .returning({ id: processedEvents.id });
+
+        if (claimed.length === 0) {
+          const currentRows = await tx
+            .select({ creditsBalance: users.creditsBalance })
+            .from(users)
+            .where(eq(users.id, subscription.userId))
+            .limit(1);
+          return {
+            applied: false,
+            creditsBalance: Number(currentRows[0]?.creditsBalance ?? 10),
+          };
+        }
+
+        // Second replay fence at the order level: blocks double-crediting even if
+        // two webhook events carry different payment keys for the same order.
+        if (subscription.razorpayOrderId) {
+          const orderRows = await tx
+            .select({ userId: paymentOrders.userId, status: paymentOrders.status })
+            .from(paymentOrders)
+            .where(eq(paymentOrders.razorpayOrderId, subscription.razorpayOrderId))
+            .for('update')
+            .limit(1);
+          const orderRow = orderRows[0];
+          if (orderRow) {
+            if (orderRow.userId !== subscription.userId) {
+              throw new Error('Order ownership mismatch.');
+            }
+            if (orderRow.status === 'paid' || orderRow.status === 'refunded') {
+              const currentRows = await tx
+                .select({ creditsBalance: users.creditsBalance })
+                .from(users)
+                .where(eq(users.id, subscription.userId))
+                .limit(1);
+              return {
+                applied: false,
+                creditsBalance: Number(currentRows[0]?.creditsBalance ?? 10),
+              };
+            }
+          }
+        }
+
+        // Ensure user row exists before atomic credit increment.
+        await tx
+          .insert(users)
+          .values({
+            id: subscription.userId,
+            email: `${subscription.userId}@recruitai.local`,
+            fullName: 'Recruiter',
+            role: 'recruiter',
+            creditsBalance: 10,
+          })
+          .onConflictDoNothing({ target: users.id });
+
+        const updatedUsers = await tx
+          .update(users)
+          .set({ creditsBalance: sql`${users.creditsBalance} + ${input.creditsToAdd}` })
+          .where(eq(users.id, subscription.userId))
+          .returning({ creditsBalance: users.creditsBalance });
+        const newBalance = Number(updatedUsers[0]?.creditsBalance ?? input.creditsToAdd);
+
+        const existingSub = await tx
+          .select({ id: subscriptions.id })
+          .from(subscriptions)
+          .where(eq(subscriptions.userId, subscription.userId))
+          .limit(1);
+        const subValues = {
+          planId: subscription.planId,
+          status: subscription.status,
+          razorpayOrderId: subscription.razorpayOrderId,
+          razorpayPaymentId: subscription.razorpayPaymentId,
+          razorpaySubscriptionId: subscription.razorpaySubscriptionId ?? null,
+          currentPeriodStart: asDate(subscription.currentPeriodStart),
+          currentPeriodEnd: asDate(subscription.currentPeriodEnd),
+          updatedAt: new Date(),
+        };
+        if (existingSub[0]) {
+          await tx
+            .update(subscriptions)
+            .set(subValues)
+            .where(eq(subscriptions.id, existingSub[0].id));
+        } else {
+          await tx.insert(subscriptions).values({
+            id: uuidOrGenerated(subscription.id),
+            userId: subscription.userId,
+            ...subValues,
+            createdAt: asDate(subscription.createdAt) ?? new Date(),
+          });
+        }
+
+        await tx.insert(creditTransactions).values({
+          id: uuidOrGenerated(input.transactionId),
+          userId: subscription.userId,
+          amount: input.creditsToAdd,
+          balanceAfter: newBalance,
+          reason: input.transactionReason,
+          createdAt: asDate(input.nowIso) ?? new Date(),
+        });
+
+        if (subscription.razorpayOrderId) {
+          await tx
+            .update(paymentOrders)
+            .set({
+              status: 'paid',
+              razorpayPaymentId: subscription.razorpayPaymentId,
+              paidAt: asDate(input.nowIso) ?? new Date(),
+              updatedAt: new Date(),
+            })
+            .where(eq(paymentOrders.razorpayOrderId, subscription.razorpayOrderId));
+        }
+
+        return { applied: true, creditsBalance: newBalance };
+      });
+    },
+
+    async processRefundAtomic(input) {
+      return db.transaction(async (tx) => {
+        const claimed = await tx
+          .insert(processedEvents)
+          .values({
+            id: input.eventId,
+            kind: 'webhook',
+            userId: input.userId,
+            expiresAt: input.expiresAt,
+          })
+          .onConflictDoNothing({ target: processedEvents.id })
+          .returning({ id: processedEvents.id });
+
+        if (claimed.length === 0) {
+          const currentRows = await tx
+            .select({ creditsBalance: users.creditsBalance })
+            .from(users)
+            .where(eq(users.id, input.userId))
+            .limit(1);
+          return {
+            applied: false,
+            deducted: 0,
+            creditsBalance: Number(currentRows[0]?.creditsBalance ?? 0),
+          };
+        }
+
+        // Lock the user row FOR UPDATE so concurrent spends/grants cannot race.
+        const currentRows = await tx
+          .select({ creditsBalance: users.creditsBalance })
+          .from(users)
+          .where(eq(users.id, input.userId))
+          .for('update')
+          .limit(1);
+        const currentBalance = Number(currentRows[0]?.creditsBalance ?? 0);
+        const deducted = Math.max(0, Math.min(currentBalance, input.creditsToDeduct));
+        const newBalance = currentBalance - deducted;
+
+        let finalBalance = newBalance;
+        if (currentRows[0]) {
+          const updatedUsers = await tx
+            .update(users)
+            .set({ creditsBalance: sql`GREATEST(0, ${users.creditsBalance} - ${deducted})` })
+            .where(eq(users.id, input.userId))
+            .returning({ creditsBalance: users.creditsBalance });
+          if (updatedUsers[0]?.creditsBalance !== undefined) {
+            finalBalance = Number(updatedUsers[0].creditsBalance);
+          }
+        }
+
+        await tx.insert(creditTransactions).values({
+          id: uuidOrGenerated(input.transactionId),
+          userId: input.userId,
+          amount: -deducted,
+          balanceAfter: finalBalance,
+          reason: input.transactionReason,
+          createdAt: asDate(input.nowIso) ?? new Date(),
+        });
+
+        if (input.razorpayOrderId && input.isFullRefund !== false) {
+          await tx
+            .update(paymentOrders)
+            .set({ status: 'refunded', updatedAt: new Date() })
+            .where(eq(paymentOrders.razorpayOrderId, input.razorpayOrderId));
+        }
+
+        if (input.isFullRefund && input.razorpayPaymentId) {
+          await tx
+            .update(subscriptions)
+            .set({ status: 'refunded', updatedAt: new Date() })
+            .where(
+              and(
+                eq(subscriptions.userId, input.userId),
+                eq(subscriptions.razorpayPaymentId, input.razorpayPaymentId),
+              ),
+            );
+        }
+
+        return { applied: true, deducted, creditsBalance: finalBalance };
+      });
+    },
   };
 }
 
@@ -504,6 +890,332 @@ export function createSqlitePaymentStore(db: FallbackDatabase): PaymentStore {
         }
         throw error;
       }
+    },
+
+    async createPaymentOrder(record) {
+      const existingUser = db.table('users').select('id').eq('id', record.userId).limit(1).execute()
+        .data[0];
+      if (!existingUser) {
+        try {
+          db.table('users')
+            .insert({
+              id: record.userId,
+              email: `${record.userId}@recruitai.local`,
+              full_name: 'Recruiter',
+              role: 'recruiter',
+              credits_balance: 10,
+            })
+            .execute();
+        } catch (error) {
+          if (!isUniqueViolation(error)) {
+            throw error;
+          }
+        }
+      }
+
+      try {
+        db.table('payment_orders')
+          .insert({
+            id: record.id,
+            user_id: record.userId,
+            plan_id: record.planId,
+            amount: record.amount,
+            currency: record.currency,
+            razorpay_order_id: record.razorpayOrderId,
+            razorpay_payment_id: record.razorpayPaymentId,
+            status: record.status,
+            paid_at: toIso(record.paidAt),
+            created_at: toIso(record.createdAt) ?? new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .execute();
+      } catch (error) {
+        if (!isUniqueViolation(error)) {
+          throw error;
+        }
+      }
+    },
+
+    async getPaymentOrderByOrderId(razorpayOrderId) {
+      const row = db
+        .table('payment_orders')
+        .select()
+        .eq('razorpay_order_id', razorpayOrderId)
+        .limit(1)
+        .execute().data[0];
+      if (!row) return undefined;
+      return {
+        id: String(row.id),
+        userId: String(row.user_id),
+        planId: String(row.plan_id),
+        amount: Number(row.amount),
+        currency: String(row.currency),
+        razorpayOrderId: String(row.razorpay_order_id),
+        razorpayPaymentId: (row.razorpay_payment_id as string | null | undefined) ?? null,
+        status: String(row.status) as PaymentOrderStatus,
+        paidAt: (row.paid_at as string | null | undefined) ?? null,
+        createdAt: (row.created_at as string | null | undefined) ?? null,
+      };
+    },
+
+    async getPaymentOrderByPaymentId(razorpayPaymentId) {
+      const row = db
+        .table('payment_orders')
+        .select()
+        .eq('razorpay_payment_id', razorpayPaymentId)
+        .limit(1)
+        .execute().data[0];
+      if (!row) return undefined;
+      return {
+        id: String(row.id),
+        userId: String(row.user_id),
+        planId: String(row.plan_id),
+        amount: Number(row.amount),
+        currency: String(row.currency),
+        razorpayOrderId: String(row.razorpay_order_id),
+        razorpayPaymentId: (row.razorpay_payment_id as string | null | undefined) ?? null,
+        status: String(row.status) as PaymentOrderStatus,
+        paidAt: (row.paid_at as string | null | undefined) ?? null,
+        createdAt: (row.created_at as string | null | undefined) ?? null,
+      };
+    },
+
+    async releaseProcessedEvent(eventId) {
+      db.table('processed_events').delete().eq('id', eventId).execute();
+    },
+
+    async updatePaymentOrderStatus(razorpayOrderId, status, razorpayPaymentId, paidAt) {
+      if (status === 'failed') {
+        const existing = db
+          .table('payment_orders')
+          .select('status')
+          .eq('razorpay_order_id', razorpayOrderId)
+          .limit(1)
+          .execute().data[0];
+        if (existing && (existing.status === 'paid' || existing.status === 'refunded')) {
+          return;
+        }
+      }
+      const patch: Record<string, unknown> = {
+        status,
+        updated_at: new Date().toISOString(),
+      };
+      if (razorpayPaymentId !== undefined) patch['razorpay_payment_id'] = razorpayPaymentId;
+      if (paidAt !== undefined) patch['paid_at'] = toIso(paidAt);
+      db.table('payment_orders').update(patch).eq('razorpay_order_id', razorpayOrderId).execute();
+    },
+
+    async activateSubscriptionAtomic(input) {
+      const { subscription } = input;
+      // SQLite executes synchronously on one writer connection.
+      try {
+        db.table('processed_events')
+          .insert({
+            id: input.eventId,
+            kind: input.eventKind,
+            user_id: subscription.userId,
+            expires_at: input.expiresAt.toISOString(),
+          })
+          .execute();
+      } catch (error) {
+        if (isUniqueViolation(error)) {
+          const existingBal = db
+            .table('users')
+            .select('credits_balance')
+            .eq('id', subscription.userId)
+            .limit(1)
+            .execute().data[0]?.credits_balance;
+          return { applied: false, creditsBalance: Number(existingBal ?? 10) };
+        }
+        throw error;
+      }
+
+      // Second replay fence at the order level (mirrors Postgres transaction guard).
+      if (subscription.razorpayOrderId) {
+        const orderRow = db
+          .table('payment_orders')
+          .select('user_id, status')
+          .eq('razorpay_order_id', subscription.razorpayOrderId)
+          .limit(1)
+          .execute().data[0];
+        if (orderRow) {
+          if (String(orderRow.user_id) !== subscription.userId) {
+            db.table('processed_events').delete().eq('id', input.eventId).execute();
+            throw new Error('Order ownership mismatch.');
+          }
+          if (orderRow.status === 'paid' || orderRow.status === 'refunded') {
+            const existingBal = db
+              .table('users')
+              .select('credits_balance')
+              .eq('id', subscription.userId)
+              .limit(1)
+              .execute().data[0]?.credits_balance;
+            return { applied: false, creditsBalance: Number(existingBal ?? 10) };
+          }
+        }
+      }
+
+      const existingUser = db
+        .table('users')
+        .select('id, credits_balance')
+        .eq('id', subscription.userId)
+        .limit(1)
+        .execute().data[0];
+
+      const currentBal =
+        existingUser &&
+        existingUser.credits_balance !== undefined &&
+        existingUser.credits_balance !== null
+          ? Number(existingUser.credits_balance)
+          : 10;
+      const newBalance = currentBal + input.creditsToAdd;
+
+      if (existingUser) {
+        db.table('users')
+          .update({ credits_balance: newBalance, updated_at: input.nowIso })
+          .eq('id', subscription.userId)
+          .execute();
+      } else {
+        db.table('users')
+          .insert({
+            id: subscription.userId,
+            email: `${subscription.userId}@recruitai.local`,
+            full_name: 'Recruiter',
+            role: 'recruiter',
+            credits_balance: newBalance,
+          })
+          .execute();
+      }
+
+      const existingSub = db
+        .table('subscriptions')
+        .select('id')
+        .eq('user_id', subscription.userId)
+        .limit(1)
+        .execute().data[0];
+      const subValues = {
+        plan_id: subscription.planId,
+        status: subscription.status,
+        razorpay_order_id: subscription.razorpayOrderId,
+        razorpay_payment_id: subscription.razorpayPaymentId,
+        razorpay_subscription_id: subscription.razorpaySubscriptionId ?? null,
+        current_period_start: toIso(subscription.currentPeriodStart),
+        current_period_end: toIso(subscription.currentPeriodEnd),
+        updated_at: input.nowIso,
+      };
+      if (existingSub) {
+        db.table('subscriptions').update(subValues).eq('id', String(existingSub.id)).execute();
+      } else {
+        db.table('subscriptions')
+          .insert({
+            id: subscription.id,
+            user_id: subscription.userId,
+            ...subValues,
+            created_at: toIso(subscription.createdAt) ?? input.nowIso,
+          })
+          .execute();
+      }
+
+      db.table('credit_transactions')
+        .insert({
+          id: input.transactionId,
+          user_id: subscription.userId,
+          amount: input.creditsToAdd,
+          balance_after: newBalance,
+          reason: input.transactionReason,
+          created_at: input.nowIso,
+        })
+        .execute();
+
+      if (subscription.razorpayOrderId) {
+        db.table('payment_orders')
+          .update({
+            status: 'paid',
+            razorpay_payment_id: subscription.razorpayPaymentId,
+            paid_at: input.nowIso,
+            updated_at: input.nowIso,
+          })
+          .eq('razorpay_order_id', subscription.razorpayOrderId)
+          .execute();
+      }
+
+      return { applied: true, creditsBalance: newBalance };
+    },
+
+    async processRefundAtomic(input) {
+      try {
+        db.table('processed_events')
+          .insert({
+            id: input.eventId,
+            kind: 'webhook',
+            user_id: input.userId,
+            expires_at: input.expiresAt.toISOString(),
+          })
+          .execute();
+      } catch (error) {
+        if (isUniqueViolation(error)) {
+          const bal = db
+            .table('users')
+            .select('credits_balance')
+            .eq('id', input.userId)
+            .limit(1)
+            .execute().data[0]?.credits_balance;
+          return { applied: false, deducted: 0, creditsBalance: Number(bal ?? 0) };
+        }
+        throw error;
+      }
+
+      const existingUser = db
+        .table('users')
+        .select('id, credits_balance')
+        .eq('id', input.userId)
+        .limit(1)
+        .execute().data[0];
+      const currentBal = Number(existingUser?.credits_balance ?? 0);
+      const deducted = Math.max(0, Math.min(currentBal, input.creditsToDeduct));
+      const newBalance = currentBal - deducted;
+
+      if (existingUser) {
+        db.table('users')
+          .update({ credits_balance: newBalance, updated_at: input.nowIso })
+          .eq('id', input.userId)
+          .execute();
+      }
+
+      db.table('credit_transactions')
+        .insert({
+          id: input.transactionId,
+          user_id: input.userId,
+          amount: -deducted,
+          balance_after: newBalance,
+          reason: input.transactionReason,
+          created_at: input.nowIso,
+        })
+        .execute();
+
+      if (input.razorpayOrderId && input.isFullRefund !== false) {
+        db.table('payment_orders')
+          .update({ status: 'refunded', updated_at: input.nowIso })
+          .eq('razorpay_order_id', input.razorpayOrderId)
+          .execute();
+      }
+
+      if (input.isFullRefund && input.razorpayPaymentId) {
+        const subRow = db
+          .table('subscriptions')
+          .select('id, razorpay_payment_id')
+          .eq('user_id', input.userId)
+          .limit(1)
+          .execute().data[0];
+        if (subRow && subRow.razorpay_payment_id === input.razorpayPaymentId) {
+          db.table('subscriptions')
+            .update({ status: 'refunded', updated_at: input.nowIso })
+            .eq('id', String(subRow.id))
+            .execute();
+        }
+      }
+
+      return { applied: true, deducted, creditsBalance: newBalance };
     },
   };
 }
