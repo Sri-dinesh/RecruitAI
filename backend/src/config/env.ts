@@ -8,21 +8,40 @@ import { fileURLToPath } from 'node:url';
 export type EnvSource = Readonly<Record<string, string | undefined>>;
 
 /**
- * Absolute path to backend/.env, resolved from this module so it works from
- * both src/config/env.ts (dev) and dist/config/env.js (prod) regardless of the
+ * Absolute path to backend/, resolved from this module so it works from both
+ * src/config/env.ts (dev) and dist/config/env.js (prod) regardless of the
  * current working directory.
  */
-const DEFAULT_ENV_FILE = fileURLToPath(new URL('../../.env', import.meta.url));
+const BACKEND_ROOT = new URL('../../', import.meta.url);
+
+function defaultEnvCandidates(): string[] {
+  const envName = (process.env['NODE_ENV'] ?? process.env['ENVIRONMENT'] ?? '')
+    .trim()
+    .toLowerCase();
+  const files = envName === 'production' ? ['.env.production', '.env'] : ['.env.local', '.env'];
+  return files.map((name) => fileURLToPath(new URL(name, BACKEND_ROOT)));
+}
 
 /**
- * Load backend/.env when present.
+ * Load the backend env file when present.
  *
- * Uses Node's built-in env-file loader (no dotenv dependency). Existing
- * process.env values win, which keeps real deployment env authoritative.
+ * When no explicit path is supplied, loads `.env.production` (in production)
+ * or `.env.local` (in development/test), falling back to `.env`. Uses Node's
+ * built-in env-file loader (no dotenv dependency). Existing `process.env`
+ * values win, which keeps real deployment env authoritative.
  */
-export function loadEnvFileIfPresent(path: string = DEFAULT_ENV_FILE): void {
-  if (existsSync(path)) {
-    process.loadEnvFile(path);
+export function loadEnvFileIfPresent(path?: string): void {
+  if (path !== undefined) {
+    if (existsSync(path)) {
+      process.loadEnvFile(path);
+    }
+    return;
+  }
+  for (const candidate of defaultEnvCandidates()) {
+    if (existsSync(candidate)) {
+      process.loadEnvFile(candidate);
+      return;
+    }
   }
 }
 
