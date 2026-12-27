@@ -215,7 +215,13 @@ export function evaluatePreflight(config: AppConfig, env: EnvSource): PreflightR
   if (razorpaySet === 3) {
     add('razorpay', 'pass', 'Razorpay keys and webhook secret are set');
   } else if (razorpaySet === 0) {
-    add('razorpay', 'warn', 'Razorpay not configured; orders are simulated and webhooks reject');
+    add(
+      'razorpay',
+      config.isProduction ? 'fail' : 'warn',
+      config.isProduction
+        ? 'Razorpay keys are required in production: set RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET'
+        : 'Razorpay not configured; orders are simulated in local development',
+    );
   } else {
     add(
       'razorpay',

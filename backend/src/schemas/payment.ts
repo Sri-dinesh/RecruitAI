@@ -20,7 +20,7 @@ export const pricingPlanSchema = z.object({
 });
 
 export const createOrderRequestSchema = z.object({
-  plan_id: z.string(),
+  plan_id: z.string().trim().min(1).max(32),
 });
 
 export const createOrderResponseSchema = z.object({
@@ -32,10 +32,10 @@ export const createOrderResponseSchema = z.object({
 });
 
 export const verifyPaymentRequestSchema = z.object({
-  razorpay_order_id: z.string(),
-  razorpay_payment_id: z.string(),
-  razorpay_signature: z.string(),
-  plan_id: optionalString(),
+  razorpay_order_id: z.string().trim().min(1).max(128),
+  razorpay_payment_id: z.string().trim().min(1).max(128),
+  razorpay_signature: z.string().trim().min(1).max(128),
+  plan_id: z.string().trim().max(32).nullable().default(null),
 });
 
 export const verifyPaymentResponseSchema = z.object({
@@ -65,8 +65,8 @@ export const creditTransactionResponseSchema = z.object({
 });
 
 export const consumeCreditRequestSchema = z.object({
-  amount: pydanticInt({ ge: 1 }).default(1),
-  reason: z.string().default('candidate_analysis'),
+  amount: pydanticInt({ ge: 1, le: 1_000_000 }).default(1),
+  reason: z.string().trim().min(1).max(200).default('candidate_analysis'),
 });
 
 export const consumeCreditResponseSchema = z.object({
