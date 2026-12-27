@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   Calendar,
@@ -17,6 +17,7 @@ import {
   CalendarPlus,
   ClipboardCheck,
   AlertTriangle,
+  Search,
 } from 'lucide-react';
 import {
   useRecruitment,
@@ -37,6 +38,37 @@ function formatDisplaySlot(rawSlot: string): string {
     dateStyle: 'medium',
     timeStyle: 'short',
   });
+}
+
+function getRelativeSlotBadge(
+  rawSlot: string,
+  status: string,
+  nowMs: number,
+): { label: string; className: string } | null {
+  if (status !== 'scheduled') return null;
+  const parsed = new Date(rawSlot);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const diffMin = Math.round((parsed.getTime() - nowMs) / 60_000);
+  if (diffMin >= -30 && diffMin <= 15) {
+    return { label: 'Starting now', className: 'bg-rose-50 text-rose-700 border-rose-200' };
+  }
+  if (diffMin < -30) {
+    const pastHrs = Math.round(Math.abs(diffMin) / 60);
+    const label = pastHrs < 24 ? `Past due · ${pastHrs}h ago` : `Past due · ${Math.round(pastHrs / 24)}d ago`;
+    return { label, className: 'bg-amber-50 text-amber-800 border-amber-200' };
+  }
+  if (diffMin < 60) {
+    return { label: `In ${diffMin}m`, className: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
+  }
+  const diffHrs = Math.round(diffMin / 60);
+  if (diffHrs < 24) {
+    return { label: `In ${diffHrs}h`, className: 'bg-sky-50 text-sky-700 border-sky-200' };
+  }
+  const diffDays = Math.round(diffHrs / 24);
+  if (diffDays === 1) {
+    return { label: 'Tomorrow', className: 'bg-sky-50 text-sky-700 border-sky-200' };
+  }
+  return { label: `In ${diffDays}d`, className: 'bg-slate-100 text-slate-600 border-slate-200' };
 }
 
 function buildGoogleCalendarUrl(item: ScheduledInterview, displayName: string): string {
@@ -88,6 +120,51 @@ function InterviewsPageContent() {
   } = useRecruitment();
 
   const [modalDismissed, setModalDismissed] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'scheduled' | 'completed' | 'cancelled'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [nowMs] = useState(() => Date.now());
+
+  const statusCounts = useMemo(() => {
+    const counts = { all: scheduledInterviews.length, scheduled: 0, completed: 0, cancelled: 0 };
+    for (const item of scheduledInterviews) {
+      const st = item.status || 'scheduled';
+      if (st === 'completed') counts.completed += 1;
+      else if (st === 'cancelled') counts.cancelled += 1;
+      else counts.scheduled += 1;
+    }
+    return counts;
+  }, [scheduledInterviews]);
+
+  const filteredInterviews = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const matched = scheduledInterviews.filter((item) => {
+      const st = item.status || 'scheduled';
+      if (statusFilter !== 'all' && st !== statusFilter) return false;
+      if (!q) return true;
+      const cand = candidates.find(
+        (c) =>
+          (item.candidate_id && c.candidate_id === item.candidate_id) ||
+          c.name === item.candidate_name,
+      );
+      const visibleName = cand ? maskName(cand.name, cand.candidate_id) : item.candidate_name;
+      return (
+        visibleName.toLowerCase().includes(q) ||
+        (item.round_title || '').toLowerCase().includes(q) ||
+        (item.notes || '').toLowerCase().includes(q)
+      );
+    });
+
+    return [...matched].sort((a, b) => {
+      const stA = a.status || 'scheduled';
+      const stB = b.status || 'scheduled';
+      const groupA = stA === 'scheduled' ? 0 : 1;
+      const groupB = stB === 'scheduled' ? 0 : 1;
+      if (groupA !== groupB) return groupA - groupB;
+      const timeA = new Date(a.scheduled_at || a.slot).getTime() || 0;
+      const timeB = new Date(b.scheduled_at || b.slot).getTime() || 0;
+      return groupA === 0 ? timeA - timeB : timeB - timeA;
+    });
+  }, [scheduledInterviews, statusFilter, searchQuery, candidates, maskName]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedCandidateId, setSelectedCandidateId] = useState('');
   const [interviewDate, setInterviewDate] = useState(getTomorrowIsoDate);
@@ -413,11 +490,53 @@ function InterviewsPageContent() {
 
       {/* Scheduled Interviews List */}
       <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
-        <div className="p-6 border-b border-slate-100 flex items-center justify-between">
-          <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-indigo-600" /> Confirmed Interview Slots
-          </h2>
-          <span className="text-xs text-slate-400">RFC 5545 Calendar Invites Enabled</span>
+        <div className="p-6 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-indigo-600" /> Confirmed Interview Slots
+            </h2>
+            <span className="text-xs text-slate-400">RFC 5545 Calendar Invites Enabled · Sorted soonest first</span>
+          </div>
+
+          {scheduledInterviews.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-1 p-1 bg-slate-100/80 rounded-xl">
+                {(
+                  [
+                    { id: 'all', label: 'All', count: statusCounts.all },
+                    { id: 'scheduled', label: 'Scheduled', count: statusCounts.scheduled },
+                    { id: 'completed', label: 'Completed', count: statusCounts.completed },
+                    { id: 'cancelled', label: 'Cancelled', count: statusCounts.cancelled },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition flex items-center gap-1 cursor-pointer ${
+                      statusFilter === tab.id
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span className="text-[10px] text-slate-400">{tab.count}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search round or candidate…"
+                  aria-label="Search interviews"
+                  className="pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-indigo-500 w-48"
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {scheduledInterviews.length === 0 ? (
@@ -436,9 +555,23 @@ function InterviewsPageContent() {
               </button>
             )}
           </div>
+        ) : filteredInterviews.length === 0 ? (
+          <div className="p-10 text-center space-y-2">
+            <p className="text-sm font-bold text-slate-700">No interviews match your filters</p>
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('all');
+                setSearchQuery('');
+              }}
+              className="text-xs font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+            >
+              Clear filters
+            </button>
+          </div>
         ) : (
           <div className="divide-y divide-slate-100">
-            {scheduledInterviews.map((item, idx) => {
+            {filteredInterviews.map((item, idx) => {
               const matchedCandidate = candidates.find(
                 (c) =>
                   (item.candidate_id && c.candidate_id === item.candidate_id) ||
@@ -449,6 +582,7 @@ function InterviewsPageContent() {
                 : item.candidate_name;
               const status = item.status || 'scheduled';
               const gcalUrl = buildGoogleCalendarUrl(item, displayName);
+              const relativeBadge = getRelativeSlotBadge(item.scheduled_at || item.slot, status, nowMs);
 
               return (
                 <div
@@ -501,6 +635,13 @@ function InterviewsPageContent() {
                           <Clock className="w-3.5 h-3.5 text-slate-400" />
                           {formatDisplaySlot(item.scheduled_at || item.slot)} ({item.duration_minutes || 45} min · {item.mode || 'video'})
                         </span>
+                        {relativeBadge && (
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${relativeBadge.className}`}
+                          >
+                            {relativeBadge.label}
+                          </span>
+                        )}
                       </div>
                       {item.notes && (
                         <p className="text-xs text-slate-500 italic mt-2 bg-slate-50 p-2 rounded-xl border border-slate-100 max-w-xl">
