@@ -2,17 +2,14 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { 
-  CreditCard, 
   CheckCircle2, 
-  Sparkles, 
   ArrowUpRight, 
   Clock, 
-  Zap, 
   AlertCircle,
   RefreshCw,
   Receipt
 } from 'lucide-react';
-import { openRazorpayCheckout } from '@/lib/razorpay';
+import { fetchPaymentPlans, openRazorpayCheckout } from '@/lib/razorpay';
 import { useAuth } from '@/context/AuthContext';
 import { useRecruitment } from '@/context/RecruitmentContext';
 
@@ -84,6 +81,7 @@ export const BillingTab: React.FC = () => {
   } = useRecruitment();
   const [upgradingPlan, setUpgradingPlan] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const [tiers, setTiers] = useState<PricingTier[]>(TIERS);
 
   const loadBillingData = useCallback(() => {
     void refreshCredits();
@@ -91,6 +89,27 @@ export const BillingTab: React.FC = () => {
 
   useEffect(() => {
     void refreshCredits();
+    let cancelled = false;
+    void fetchPaymentPlans().then((plans) => {
+      if (cancelled || !plans || plans.length === 0) return;
+      setTiers(
+        plans.map((p) => {
+          const fallback = TIERS.find((t) => t.id === p.id);
+          return {
+            id: p.id,
+            name: p.name,
+            priceInr: `₹${(p.amount / 100).toLocaleString('en-IN')}`,
+            priceUsd: fallback?.priceUsd ?? '',
+            quota: p.candidate_quota,
+            featured: p.id === 'pro',
+            features: p.features,
+          };
+        }),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [refreshCredits]);
 
   const handleUpgrade = (tierId: string) => {
@@ -230,7 +249,7 @@ export const BillingTab: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {TIERS.map((tier) => {
+          {tiers.map((tier) => {
             const isCurrent = currentPlan.toLowerCase() === tier.id.toLowerCase();
             const isUpgrading = upgradingPlan === tier.id;
 
@@ -276,7 +295,7 @@ export const BillingTab: React.FC = () => {
                 <div className="mt-6 pt-2">
                   <button
                     type="button"
-                    disabled={isCurrent || isUpgrading}
+                    disabled={isCurrent || upgradingPlan !== null}
                     onClick={() => handleUpgrade(tier.id)}
                     className={`w-full py-2 px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                       isCurrent

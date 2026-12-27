@@ -1,11 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
-import Link from 'next/link';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, Sparkles, ArrowRight, RefreshCw } from 'lucide-react';
+import { Check, ArrowRight, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-import { openRazorpayCheckout } from '@/lib/razorpay';
+import { fetchPaymentPlans, openRazorpayCheckout } from '@/lib/razorpay';
 
 interface Tier {
   id: string;
@@ -76,7 +75,33 @@ export default function PricingCards() {
   const { user, profile } = useAuth();
   const router = useRouter();
   const [upgradingId, setUpgradingId] = useState<string | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const [tiers, setTiers] = useState<Tier[]>(TIERS);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchPaymentPlans().then((plans) => {
+      if (cancelled || !plans || plans.length === 0) return;
+      setTiers(
+        plans.map((p) => {
+          const fallback = TIERS.find((t) => t.id === p.id);
+          return {
+            id: p.id,
+            name: p.name,
+            priceInr: `₹${(p.amount / 100).toLocaleString('en-IN')}`,
+            priceUsd: fallback?.priceUsd ?? '',
+            note: `/month • ${p.candidate_quota.toLocaleString('en-IN')} candidate analyses`,
+            bullets: fallback?.bullets ?? p.features,
+            cta: fallback?.cta ?? `Get ${p.name}`,
+            featured: p.id === 'pro',
+          };
+        }),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleSelectPlan = (tierId: string) => {
     if (!user) {
@@ -85,7 +110,7 @@ export default function PricingCards() {
     }
 
     setUpgradingId(tierId);
-    setToastMessage(null);
+    setBanner(null);
 
     openRazorpayCheckout({
       planId: tierId,
@@ -93,7 +118,10 @@ export default function PricingCards() {
       userEmail: user?.email || '',
       onSuccess: () => {
         setUpgradingId(null);
-        setToastMessage(`Payment successful! Your account has been upgraded to ${tierId.toUpperCase()}.`);
+        setBanner({
+          text: `Payment successful! Your account has been upgraded to ${tierId.toUpperCase()}.`,
+          type: 'success',
+        });
         setTimeout(() => {
           router.push('/dashboard');
         }, 1200);
@@ -101,7 +129,7 @@ export default function PricingCards() {
       onError: (err) => {
         setUpgradingId(null);
         if (!err.includes('dismissed') && !err.includes('cancelled')) {
-          setToastMessage(err);
+          setBanner({ text: err, type: 'error' });
         }
       },
     });
@@ -109,14 +137,21 @@ export default function PricingCards() {
 
   return (
     <div className="space-y-6">
-      {toastMessage && (
-        <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-sm font-medium text-center">
-          {toastMessage}
+      {banner && (
+        <div
+          role={banner.type === 'error' ? 'alert' : 'status'}
+          className={`p-4 rounded-xl border text-sm font-medium text-center ${
+            banner.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          {banner.text}
         </div>
       )}
 
       <div className="grid md:grid-cols-3 gap-6">
-        {TIERS.map((tier) => (
+        {tiers.map((tier) => (
           <div
             key={tier.id}
             className={`bg-white border rounded-2xl p-6 flex flex-col justify-between ${
