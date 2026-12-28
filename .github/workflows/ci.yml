@@ -59,6 +59,9 @@ jobs:
           DATABASE_URL: postgresql://ci_user:ci_password@db.internal:5432/recruitai
           ALLOWED_ORIGINS: https://ci.recruitai.test
           USE_LOCAL_AUTH: "false"
+          RAZORPAY_KEY_ID: ci_razorpay_key_id_123456
+          RAZORPAY_KEY_SECRET: ci_razorpay_key_secret_1234567890
+          RAZORPAY_WEBHOOK_SECRET: ci_razorpay_webhook_secret_1234567890
         run: node dist/cli/preflight.js
 
   frontend-quality-gate:
