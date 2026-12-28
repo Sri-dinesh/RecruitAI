@@ -207,7 +207,32 @@ export class PaymentService {
       throw new PaymentValidationError(`Plan '${planId}' does not exist.`);
     }
 
+    // Persist the created order authoritatively so /verify and webhooks never trust client plan_id.
+    const persistOrder = async (
+      orderId: string,
+      amount: number,
+      currency: string,
+    ): Promise<void> => {
+      const store = this.getStore();
+      if (store.createPaymentOrder) {
+        const nowIso = this.now().toISOString();
+        await store.createPaymentOrder({
+          id: randomUUID(),
+          userId,
+          planId: plan.id,
+          amount,
+          currency,
+          razorpayOrderId: orderId,
+          razorpayPaymentId: null,
+          status: 'created',
+          paidAt: null,
+          createdAt: nowIso,
+        });
+      }
+    };
+
     // With live credentials, create the order through Razorpay.
+    let liveOrder: { id: string; amount: number; currency: string } | undefined;
     if (this.keyId && this.keySecret) {
       try {
         const orderPayload = {
@@ -224,7 +249,7 @@ export class PaymentService {
         };
 
         const credentials = Buffer.from(`${this.keyId}:${this.keySecret}`).toString('base64');
-        const order = await withSpan(
+        liveOrder = await withSpan(
           'external.razorpay.create_order',
           () =>
             runWithBreaker(
@@ -273,14 +298,6 @@ export class PaymentService {
             ),
           { 'external.provider': 'razorpay' },
         );
-
-        return {
-          order_id: order.id,
-          amount: order.amount,
-          currency: order.currency,
-          key_id: this.keyId,
-          plan_id: plan.id,
-        };
       } catch (error) {
         // Match Python: a live failure is fatal in production, but development
         // and tests fall through to the simulated order path.
@@ -292,9 +309,28 @@ export class PaymentService {
       }
     }
 
-    // Deterministic mock/simulated order when keys are absent or unusable.
+    // Persist OUTSIDE the Razorpay API try/catch so a DB error never drops a live order into mock mode.
+    if (liveOrder) {
+      await persistOrder(liveOrder.id, liveOrder.amount, liveOrder.currency);
+      return {
+        order_id: liveOrder.id,
+        amount: liveOrder.amount,
+        currency: liveOrder.currency,
+        key_id: this.keyId,
+        plan_id: plan.id,
+      };
+    }
+
+    // In production, never silently fall back to a mock order.
+    if (this.config.isProduction) {
+      throw new Error('Razorpay credentials are not configured in production.');
+    }
+
+    // Deterministic mock/simulated order when keys are absent or unusable outside production.
+    const mockOrderId = `order_mock_${randomHex(14)}`;
+    await persistOrder(mockOrderId, plan.amount, plan.currency);
     return {
-      order_id: `order_mock_${randomHex(14)}`,
+      order_id: mockOrderId,
       amount: plan.amount,
       currency: plan.currency,
       key_id: this.keyId || MOCK_RAZORPAY_KEY_ID,
@@ -302,18 +338,20 @@ export class PaymentService {
     };
   }
 
-  /** Verifies the standard Razorpay HMAC-SHA256 checkout signature. */
+  /**
+   * Verifies the standard Razorpay HMAC-SHA256 checkout signature.
+   *
+   * Security: mock/test signatures are NEVER accepted in production or when a
+   * real `RAZORPAY_KEY_SECRET` is configured.
+   */
   verifyPaymentSignature(orderId: string, paymentId: string, signature: string): boolean {
-    if (
-      signature === 'mock_valid_signature' ||
-      (!this.keySecret && signature.startsWith('test_'))
-    ) {
-      return true;
+    if (!orderId || !paymentId || !signature) {
+      return false;
     }
 
     if (!this.keySecret) {
-      // Without a secret outside production, accept mock testing payloads.
-      return true;
+      // Fail closed in production; allow local sandbox testing only outside production.
+      return !this.config.isProduction;
     }
 
     const expected = createHmac('sha256', this.keySecret)
@@ -322,13 +360,108 @@ export class PaymentService {
     return timingSafeCompare(expected, signature);
   }
 
-  /** Verifies the `X-Razorpay-Signature` webhook header over the raw bytes. */
+  /**
+   * Verifies the `X-Razorpay-Signature` webhook header over the raw bytes.
+   *
+   * Security: always fails closed in production or when a webhook secret is configured.
+   */
   verifyWebhookSignature(rawBody: Buffer, signature: string): boolean {
     if (!this.webhookSecret) {
-      return true;
+      return !this.config.isProduction;
+    }
+    if (!signature) {
+      return false;
     }
     const expected = createHmac('sha256', this.webhookSecret).update(rawBody).digest('hex');
     return timingSafeCompare(expected, signature);
+  }
+
+  /** Whether webhook requests must supply a valid `X-Razorpay-Signature` header. */
+  requiresWebhookSignature(): boolean {
+    return this.config.isProduction || Boolean(this.webhookSecret);
+  }
+
+  /**
+   * Resolve the authoritative plan & ownership for a checkout verification call.
+   * Prevents client-side `plan_id` tampering (pay Starter, claim Agency).
+   */
+  async resolveAuthorizedOrderPlan(
+    userId: string,
+    razorpayOrderId: string,
+    clientPlanId?: string | null,
+    razorpayPaymentId?: string,
+  ): Promise<string> {
+    const store = this.getStore();
+    const order = store.getPaymentOrderByOrderId
+      ? await store.getPaymentOrderByOrderId(razorpayOrderId)
+      : undefined;
+
+    if (order) {
+      if (order.userId !== userId) {
+        throw new PaymentValidationError('Order does not belong to the authenticated user.');
+      }
+      if (order.status === 'refunded') {
+        throw new PaymentValidationError('This order has been refunded and cannot be reactivated.');
+      }
+      if (this.config.isProduction && this.keyId && this.keySecret && razorpayPaymentId) {
+        await this.verifyCapturedPaymentWithRazorpay(
+          razorpayOrderId,
+          razorpayPaymentId,
+          order.amount,
+          order.currency,
+        );
+      }
+      return order.planId;
+    }
+
+    if (this.config.isProduction) {
+      throw new PaymentValidationError('Unknown payment order. Verification rejected.');
+    }
+
+    return clientPlanId || 'starter';
+  }
+
+  /**
+   * Defense-in-depth server-to-server check against Razorpay Payments API in production.
+   * Ensures manual-capture / authorized-only / mismatched payments never grant credits.
+   */
+  private async verifyCapturedPaymentWithRazorpay(
+    expectedOrderId: string,
+    paymentId: string,
+    expectedAmount: number,
+    expectedCurrency: string,
+  ): Promise<void> {
+    const credentials = Buffer.from(`${this.keyId}:${this.keySecret}`).toString('base64');
+    const response = await fetchWithTimeout(
+      this.fetchImpl,
+      `${DEFAULT_RAZORPAY_BASE_URL}/v1/payments/${encodeURIComponent(paymentId)}`,
+      {
+        method: 'GET',
+        headers: { authorization: `Basic ${credentials}` },
+      },
+      this.timeoutMs,
+    );
+    if (!response.ok) {
+      throw new Error(`Razorpay payment lookup responded with ${response.status}`);
+    }
+    const entity = (await response.json()) as Record<string, unknown>;
+    if (entity['order_id'] !== expectedOrderId) {
+      throw new PaymentValidationError('Payment does not match the specified order.');
+    }
+    if (typeof entity['amount'] !== 'number' || entity['amount'] !== expectedAmount) {
+      throw new PaymentValidationError('Payment amount does not match the order total.');
+    }
+    if (
+      typeof entity['currency'] !== 'string' ||
+      entity['currency'].toUpperCase() !== expectedCurrency.toUpperCase()
+    ) {
+      throw new PaymentValidationError('Payment currency does not match the order currency.');
+    }
+    if (entity['status'] !== 'captured') {
+      throw new PaymentValidationError(
+        'Payment is still awaiting capture. Credits will be added automatically once confirmed.',
+      );
+    }
   }
 
   /**
@@ -416,29 +549,15 @@ export class PaymentService {
     const store = this.getStore();
     const now = this.now();
 
-    // Phase 22 idempotency fence: verify calls and webhook redeliveries share
-    // one key per Razorpay payment id. The request that inserts the key grants
-    // credits exactly once; every replay returns the current subscription.
-    const claimed = await store.claimProcessedEvent({
-      id: `payment:${razorpayPaymentId}`,
-      kind,
-      userId,
-      expiresAt: new Date(now.getTime() + this.config.payments.idempotencyTtlSeconds * 1000),
-    });
-    if (!claimed) {
-      logger.info(
-        `[payment] duplicate activation ignored for payment ${razorpayPaymentId} (user ${userId})`,
-      );
-      return this.replayActivation(userId, plan.id);
-    }
-
     const nowIso = now.toISOString();
     const periodEnd = new Date(now.getTime() + SUBSCRIPTION_PERIOD_DAYS * DAY_MS);
     const periodEndIso = periodEnd.toISOString();
     const subscriptionId = `sub_${randomHex(12)}`;
+    // Permanent replay fence (100 years) so scheduled cleanup never double-credits.
+    const permanentExpiresAt = new Date(now.getTime() + 100 * 365 * DAY_MS);
+    const txReason = `Plan Upgrade: ${plan.name} (+${plan.candidate_quota} credits)`;
 
-    // 1. Save/replace the tenant's subscription row.
-    await store.saveSubscription({
+    const subscriptionRecord = {
       id: subscriptionId,
       userId,
       planId: plan.id,
@@ -449,10 +568,51 @@ export class PaymentService {
       currentPeriodStart: nowIso,
       currentPeriodEnd: periodEndIso,
       createdAt: nowIso,
-    });
+    };
 
-    // 2. Add the plan's credits to the user's quota. Read the primary so a
-    // stale cached balance can never inflate the new total.
+    if (store.activateSubscriptionAtomic) {
+      const atomic = await store.activateSubscriptionAtomic({
+        eventId: `payment:${razorpayPaymentId}`,
+        eventKind: kind,
+        expiresAt: permanentExpiresAt,
+        subscription: subscriptionRecord,
+        creditsToAdd: plan.candidate_quota,
+        transactionId: `tx_${randomHex(12)}`,
+        transactionReason: txReason,
+        nowIso,
+      });
+      if (!atomic.applied) {
+        logger.info(
+          `[payment] duplicate activation ignored for payment ${razorpayPaymentId} (user ${userId})`,
+        );
+        return this.replayActivation(userId, plan.id);
+      }
+      await this.invalidateHotReads(userId);
+      return {
+        success: true,
+        subscription_id: subscriptionId,
+        plan_id: plan.id,
+        status: 'active',
+        credits_remaining: atomic.creditsBalance,
+        current_period_end: periodEndIso,
+      };
+    }
+
+    // Legacy fallback for minimal mock stores without atomic activation support.
+    const claimed = await store.claimProcessedEvent({
+      id: `payment:${razorpayPaymentId}`,
+      kind,
+      userId,
+      expiresAt: permanentExpiresAt,
+    });
+    if (!claimed) {
+      logger.info(
+        `[payment] duplicate activation ignored for payment ${razorpayPaymentId} (user ${userId})`,
+      );
+      return this.replayActivation(userId, plan.id);
+    }
+
+    await store.saveSubscription(subscriptionRecord);
     const currentCredits = await this.readPrimaryCredits(userId);
     const newCredits = currentCredits + plan.candidate_quota;
 
@@ -472,21 +632,19 @@ export class PaymentService {
       logger.error(`Failed to update user credit balance: ${errorMessage(error)}`);
     }
 
-    // 3. Append to the credit audit ledger (best effort).
     try {
       await store.insertCreditTransaction({
         id: `tx_${randomHex(12)}`,
         userId,
         amount: plan.candidate_quota,
         balanceAfter: newCredits,
-        reason: `Plan Upgrade: ${plan.name} (+${plan.candidate_quota} credits)`,
+        reason: txReason,
         createdAt: nowIso,
       });
     } catch (error) {
       logger.warn(`Failed to log credit transaction: ${errorMessage(error)}`);
     }
 
-    // 4. Drop cached reads only after the authoritative writes above.
     await this.invalidateHotReads(userId);
 
     return {
@@ -645,19 +803,18 @@ export class PaymentService {
     const userId = typeof notes.user_id === 'string' ? notes.user_id : undefined;
     const planId = typeof notes.plan_id === 'string' ? notes.plan_id : undefined;
 
-    const paymentId = nonEmptyString(paymentEntity.id) ?? `pay_${randomHex(8)}`;
-    const orderId =
-      nonEmptyString(orderEntity.id) ??
-      nonEmptyString(paymentEntity.order_id) ??
-      `order_${randomHex(8)}`;
+    const rawPaymentId = nonEmptyString(paymentEntity.id);
+    const rawOrderId = nonEmptyString(orderEntity.id) ?? nonEmptyString(paymentEntity.order_id);
 
     // Razorpay redelivers webhooks on timeouts and non-2xx responses. When the
-    // payload carries an event id, that id is the replay fence; payment events
-    // additionally share the `payment:<id>` key claimed in activateSubscription.
+    // payload carries an event id, claim it as a replay fence — and release it
+    // if downstream DB processing throws so Razorpay's retry can succeed.
     const eventId = nonEmptyString(root.id) ?? nonEmptyString(root.event_id);
-    if (eventId) {
-      const claimed = await this.getStore().claimProcessedEvent({
-        id: `webhook:${eventId}`,
+    const webhookFenceId = eventId ? `webhook:${eventId}` : undefined;
+    const store = this.getStore();
+    if (webhookFenceId) {
+      const claimed = await store.claimProcessedEvent({
+        id: webhookFenceId,
         kind: 'webhook',
         userId: userId ?? null,
         expiresAt: new Date(
@@ -670,54 +827,206 @@ export class PaymentService {
       }
     }
 
-    if (
-      eventName === 'payment.captured' ||
-      eventName === 'order.paid' ||
-      eventName === 'subscription.charged' ||
-      eventName === 'subscription.activated'
-    ) {
-      if (userId && planId) {
+    try {
+      if (
+        eventName === 'payment.captured' ||
+        eventName === 'order.paid' ||
+        eventName === 'subscription.charged' ||
+        eventName === 'subscription.activated'
+      ) {
+        const persistedOrder =
+          store.getPaymentOrderByOrderId && rawOrderId
+            ? await store.getPaymentOrderByOrderId(rawOrderId)
+            : undefined;
+
+        const resolvedUserId = persistedOrder?.userId ?? userId;
+        const resolvedPlanId = persistedOrder?.planId ?? planId;
+
+        if (!resolvedUserId || !resolvedPlanId) {
+          return {
+            status: 'skipped',
+            event: eventName,
+            reason: 'Missing user_id or plan_id in payload notes',
+          };
+        }
+
+        // Never mint random payment/order IDs (which would bypass idempotency on replay).
+        if (!rawPaymentId && !rawOrderId) {
+          return {
+            status: 'skipped',
+            event: eventName,
+            reason: 'Missing payment_id and order_id in payload',
+          };
+        }
+        const idempotentPaymentId = rawPaymentId ?? `order_${rawOrderId}`;
+        const resolvedOrderId = rawOrderId ?? `pay_${rawPaymentId}`;
+
+        const plan = this.getPlan(resolvedPlanId);
+        if (!plan) {
+          return { status: 'skipped', event: eventName, reason: `Unknown plan: ${resolvedPlanId}` };
+        }
+
+        if (persistedOrder?.status === 'refunded') {
+          return {
+            status: 'skipped',
+            event: eventName,
+            reason: 'Order has already been refunded',
+          };
+        }
+
+        // Guard against non-captured statuses or mismatched amounts/currencies when supplied.
+        const paymentStatus = nonEmptyString(paymentEntity.status);
+        if (eventName === 'payment.captured' && paymentStatus && paymentStatus !== 'captured') {
+          return {
+            status: 'skipped',
+            event: eventName,
+            reason: `Payment status is ${paymentStatus}, not captured`,
+          };
+        }
+        const orderStatus = nonEmptyString(orderEntity.status);
+        if (eventName === 'order.paid' && orderStatus && orderStatus !== 'paid') {
+          return {
+            status: 'skipped',
+            event: eventName,
+            reason: `Order status is ${orderStatus}, not paid`,
+          };
+        }
+        const expectedAmount = persistedOrder?.amount ?? plan.amount;
+        const expectedCurrency = persistedOrder?.currency ?? plan.currency;
+        const paidAmount =
+          typeof paymentEntity.amount === 'number'
+            ? paymentEntity.amount
+            : typeof orderEntity.amount === 'number'
+              ? orderEntity.amount
+              : undefined;
+        const paidCurrency =
+          nonEmptyString(paymentEntity.currency) ?? nonEmptyString(orderEntity.currency);
+        if (
+          paidAmount !== undefined &&
+          (!Number.isFinite(paidAmount) || paidAmount !== expectedAmount)
+        ) {
+          logger.warn(
+            `[payment] amount mismatch on webhook ${eventName} (expected=${expectedAmount}, got=${paidAmount})`,
+          );
+          return { status: 'skipped', event: eventName, reason: 'Payment amount mismatch' };
+        }
+        if (paidCurrency && paidCurrency.toUpperCase() !== expectedCurrency.toUpperCase()) {
+          return { status: 'skipped', event: eventName, reason: 'Payment currency mismatch' };
+        }
+
         const subscription = await this.activateSubscription(
-          userId,
-          planId,
-          orderId,
-          paymentId,
+          resolvedUserId,
+          plan.id,
+          resolvedOrderId,
+          idempotentPaymentId,
           'webhook',
         );
         return {
           status: 'processed',
           event: eventName,
           subscription_activated: true,
-          plan_id: planId,
-          user_id: userId,
+          plan_id: plan.id,
+          user_id: resolvedUserId,
           credits_remaining: subscription.credits_remaining,
         };
       }
-      return {
-        status: 'skipped',
-        event: eventName,
-        reason: 'Missing user_id or plan_id in payload notes',
-      };
-    }
 
-    if (eventName === 'subscription.cancelled' || eventName === 'subscription.halted') {
-      if (userId) {
-        try {
-          await this.getStore().cancelSubscriptions(userId);
-          await this.invalidateHotReads(userId);
-        } catch (error) {
-          logger.warn(`Error canceling subscription for ${userId}: ${errorMessage(error)}`);
+      if (eventName === 'payment.failed') {
+        if (rawOrderId && store.updatePaymentOrderStatus) {
+          await store.updatePaymentOrderStatus(rawOrderId, 'failed', rawPaymentId ?? null);
         }
-        return {
-          status: 'processed',
-          event: eventName,
-          subscription_canceled: true,
-          user_id: userId,
-        };
+        return { status: 'processed', event: eventName, order_failed: Boolean(rawOrderId) };
       }
-    }
 
-    return { status: 'ignored', event: eventName };
+      // Deduct credits only once Razorpay settles the refund (`refund.processed`).
+      // Pending `refund.created` events may later fail at the bank and must not revoke quota.
+      if (eventName === 'refund.processed') {
+        const refundEntity = nestedEntity(payload, 'refund');
+        const refundStatus = nonEmptyString(refundEntity.status);
+        if (refundStatus && refundStatus !== 'processed') {
+          return { status: 'ignored', event: eventName };
+        }
+        const refundId = nonEmptyString(refundEntity.id);
+        const refundPaymentId = nonEmptyString(refundEntity.payment_id) ?? rawPaymentId;
+        const refundOrderId = rawOrderId;
+        let persistedOrder =
+          store.getPaymentOrderByOrderId && refundOrderId
+            ? await store.getPaymentOrderByOrderId(refundOrderId)
+            : undefined;
+        if (!persistedOrder && store.getPaymentOrderByPaymentId && refundPaymentId) {
+          persistedOrder = await store.getPaymentOrderByPaymentId(refundPaymentId);
+        }
+        const targetUserId = persistedOrder?.userId ?? userId;
+        const targetPlanId = persistedOrder?.planId ?? planId;
+        const targetPlan = targetPlanId ? this.getPlan(targetPlanId) : undefined;
+
+        if (refundId && targetUserId && targetPlan && store.processRefundAtomic) {
+          const expectedAmount = persistedOrder?.amount ?? targetPlan.amount;
+          const refundAmount =
+            typeof refundEntity.amount === 'number' && refundEntity.amount > 0
+              ? refundEntity.amount
+              : expectedAmount;
+          const isFullRefund = expectedAmount <= 0 || refundAmount >= expectedAmount;
+          const creditsToDeduct = isFullRefund
+            ? targetPlan.candidate_quota
+            : Math.min(
+                targetPlan.candidate_quota,
+                Math.max(
+                  1,
+                  Math.round((refundAmount / expectedAmount) * targetPlan.candidate_quota),
+                ),
+              );
+          const now = this.now();
+          const refundResult = await store.processRefundAtomic({
+            eventId: `refund:${refundId}`,
+            expiresAt: new Date(now.getTime() + 100 * 365 * DAY_MS),
+            userId: targetUserId,
+            razorpayOrderId: persistedOrder?.razorpayOrderId ?? refundOrderId ?? null,
+            razorpayPaymentId: refundPaymentId ?? null,
+            creditsToDeduct,
+            isFullRefund,
+            transactionId: `tx_${randomHex(12)}`,
+            transactionReason: isFullRefund
+              ? `Refund Processed: ${targetPlan.name} (-${creditsToDeduct} credits capped)`
+              : `Partial Refund Processed: ${targetPlan.name} (-${creditsToDeduct} credits capped)`,
+            nowIso: now.toISOString(),
+          });
+          await this.invalidateHotReads(targetUserId);
+          return {
+            status: refundResult.applied ? 'processed' : 'duplicate',
+            event: eventName,
+            credits_deducted: refundResult.deducted,
+            credits_remaining: refundResult.creditsBalance,
+          };
+        }
+
+        return { status: 'ignored', event: eventName };
+      }
+
+      if (eventName === 'subscription.cancelled' || eventName === 'subscription.halted') {
+        if (userId) {
+          try {
+            await store.cancelSubscriptions(userId);
+            await this.invalidateHotReads(userId);
+          } catch (error) {
+            logger.warn(`Error canceling subscription for ${userId}: ${errorMessage(error)}`);
+          }
+          return {
+            status: 'processed',
+            event: eventName,
+            subscription_canceled: true,
+            user_id: userId,
+          };
+        }
+      }
+
+      return { status: 'ignored', event: eventName };
+    } catch (error) {
+      if (webhookFenceId && store.releaseProcessedEvent) {
+        await store.releaseProcessedEvent(webhookFenceId).catch(() => {});
+      }
+      throw error;
+    }
   }
 }
 

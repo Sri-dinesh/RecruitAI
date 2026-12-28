@@ -418,6 +418,31 @@ export const processedEvents = pgTable(
   ],
 );
 
+export const paymentOrders = pgTable(
+  'payment_orders',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull(),
+    planId: text('plan_id').notNull(),
+    amount: integer('amount').notNull(),
+    currency: text('currency').notNull().default('INR'),
+    razorpayOrderId: text('razorpay_order_id').notNull().unique(),
+    razorpayPaymentId: text('razorpay_payment_id').unique(),
+    status: text('status').notNull().default('created'),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    index('idx_payment_orders_user_id').on(table.userId),
+    index('idx_payment_orders_status').on(table.status),
+    foreignKey({
+      name: 'payment_orders_user_id_fkey',
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete('cascade'),
+  ],
+);
+
 /** Schema object used by `drizzle(pool, { schema })` for relational queries. */
 export const schema = {
   users,
@@ -430,6 +455,7 @@ export const schema = {
   chatMessages,
   sessionCandidates,
   subscriptions,
+  paymentOrders,
   creditTransactions,
   outreachLogs,
   processedEvents,
@@ -453,5 +479,6 @@ export type ChatMessage = typeof chatMessages.$inferSelect;
 export type NewChatMessage = typeof chatMessages.$inferInsert;
 export type SessionCandidate = typeof sessionCandidates.$inferSelect;
 export type Subscription = typeof subscriptions.$inferSelect;
+export type PaymentOrder = typeof paymentOrders.$inferSelect;
 export type CreditTransaction = typeof creditTransactions.$inferSelect;
 export type OutreachLog = typeof outreachLogs.$inferSelect;

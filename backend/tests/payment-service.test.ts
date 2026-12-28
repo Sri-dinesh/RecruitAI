@@ -234,8 +234,22 @@ describe('payment signatures', () => {
     assert.equal(service.verifyPaymentSignature('order_1', 'pay_1', expected), true);
     assert.equal(service.verifyPaymentSignature('order_1', 'pay_1', `${expected}00`), false);
     assert.equal(service.verifyPaymentSignature('order_1', 'pay_1', 'wrong'), false);
-    assert.equal(service.verifyPaymentSignature('order_1', 'pay_1', 'mock_valid_signature'), true);
+    assert.equal(service.verifyPaymentSignature('order_1', 'pay_1', 'mock_valid_signature'), false);
     assert.equal(service.verifyPaymentSignature('order_1', 'pay_1', 'test_anything'), false);
+  });
+
+  it('fails closed in production when secrets are missing', () => {
+    const prodNoSecret = new PaymentService({
+      config: productionConfig({ RAZORPAY_KEY_SECRET: '', RAZORPAY_WEBHOOK_SECRET: '' }),
+      store: {} as PaymentStore,
+    });
+    assert.equal(
+      prodNoSecret.verifyPaymentSignature('order_1', 'pay_1', 'mock_valid_signature'),
+      false,
+    );
+    assert.equal(prodNoSecret.verifyPaymentSignature('order_1', 'pay_1', 'anything'), false);
+    assert.equal(prodNoSecret.verifyWebhookSignature(Buffer.from('{}'), 'anything'), false);
+    assert.equal(prodNoSecret.requiresWebhookSignature(), true);
   });
 
   it('verifies webhook HMACs over the raw bytes and accepts all without a secret', () => {
@@ -540,6 +554,7 @@ describe('processWebhookEvent', () => {
       const charged = await service.processWebhookEvent({
         event: 'subscription.charged',
         payload: {
+          payment: { entity: { id: 'pay_sub_charged_1', order_id: 'order_sub_charged_1' } },
           subscription: { entity: { notes: { user_id: USER, plan_id: 'agency' } } },
         },
       });
@@ -549,6 +564,7 @@ describe('processWebhookEvent', () => {
       const activated = await service.processWebhookEvent({
         event: 'subscription.activated',
         payload: {
+          payment: { entity: { id: 'pay_sub_activated_1', order_id: 'order_sub_activated_1' } },
           subscription: { entity: { notes: { user_id: USER, plan_id: 'starter' } } },
         },
       });
@@ -556,8 +572,26 @@ describe('processWebhookEvent', () => {
 
       const subscription = db.table('subscriptions').select().eq('user_id', USER).execute().data[0];
       assert.equal(subscription?.plan_id, 'starter');
-      assert.match(String(subscription?.razorpay_payment_id), /^pay_[0-9a-f]{8}$/);
-      assert.match(String(subscription?.razorpay_order_id), /^order_[0-9a-f]{8}$/);
+      assert.equal(subscription?.razorpay_payment_id, 'pay_sub_activated_1');
+      assert.equal(subscription?.razorpay_order_id, 'order_sub_activated_1');
+    });
+  });
+
+  it('skips activation events that lack both payment_id and order_id', async () => {
+    await withDb(async (db, store) => {
+      const service = new PaymentService({ config: devConfig(), store, now: clock() });
+      const result = await service.processWebhookEvent({
+        event: 'subscription.charged',
+        payload: {
+          subscription: { entity: { notes: { user_id: USER, plan_id: 'agency' } } },
+        },
+      });
+      assert.deepEqual(result, {
+        status: 'skipped',
+        event: 'subscription.charged',
+        reason: 'Missing payment_id and order_id in payload',
+      });
+      assert.equal(db.table('subscriptions').select().eq('user_id', USER).execute().data.length, 0);
     });
   });
 

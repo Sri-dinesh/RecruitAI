@@ -30,6 +30,9 @@ const VALID_ENV = {
   ALLOWED_ORIGINS: 'https://recruitai.test,https://app.recruitai.test',
   USE_LOCAL_AUTH: 'false',
   LLM_DATA_USE_MODE: 'zero_retention_verified',
+  RAZORPAY_KEY_ID: 'rzp_live_ci_key',
+  RAZORPAY_KEY_SECRET: 'razorpay-ci-secret',
+  RAZORPAY_WEBHOOK_SECRET: 'razorpay-ci-webhook-secret',
 } as const;
 
 function reportFor(overrides: Record<string, string | undefined> = {}): PreflightReport {
@@ -62,9 +65,9 @@ describe('production preflight', () => {
       assert.equal(check(report, id).status, 'pass', id);
     }
 
-    // Optional integrations are warnings, not failures.
+    // Optional integrations are warnings, not failures; Razorpay is required in production.
     assert.equal(check(report, 'smtp').status, 'warn');
-    assert.equal(check(report, 'razorpay').status, 'warn');
+    assert.equal(check(report, 'razorpay').status, 'pass');
     assert.equal(check(report, 'redis').status, 'warn');
   });
 
@@ -121,8 +124,19 @@ describe('production preflight', () => {
     const smtp = reportFor({ SMTP_USERNAME: 'outreach@recruitai.test' });
     assert.equal(check(smtp, 'smtp').status, 'fail');
 
-    const razorpay = reportFor({ RAZORPAY_KEY_ID: 'rzp_test_123' });
-    assert.equal(check(razorpay, 'razorpay').status, 'fail');
+    const razorpayPartial = reportFor({
+      RAZORPAY_KEY_ID: 'rzp_test_123',
+      RAZORPAY_KEY_SECRET: undefined,
+      RAZORPAY_WEBHOOK_SECRET: undefined,
+    });
+    assert.equal(check(razorpayPartial, 'razorpay').status, 'fail');
+
+    const razorpayMissing = reportFor({
+      RAZORPAY_KEY_ID: undefined,
+      RAZORPAY_KEY_SECRET: undefined,
+      RAZORPAY_WEBHOOK_SECRET: undefined,
+    });
+    assert.equal(check(razorpayMissing, 'razorpay').status, 'fail');
   });
 
   it('passes fully configured SMTP and Razorpay', () => {
@@ -180,7 +194,7 @@ describe('production preflight', () => {
     const lines = formatPreflightReport(reportFor());
     assert.match(
       lines.at(-1) ?? '',
-      /^PASS production preflight: \d+ passed, 3 warning\(s\), 0 failure\(s\)$/,
+      /^PASS production preflight: \d+ passed, 2 warning\(s\), 0 failure\(s\)$/,
     );
     assert.ok(!lines.join('\n').includes(VALID_ENV.SUPABASE_JWT_SECRET));
   });

@@ -62,7 +62,8 @@ export function createPaymentsRouter(options: PaymentsRouterOptions = {}): Route
       if (error instanceof PaymentValidationError) {
         throw new HttpError(400, error.message);
       }
-      throw new HttpError(500, `Unable to create order: ${errorMessage(error)}`);
+      logger.error(`[payments.order] Failed to create order: ${errorMessage(error)}`);
+      throw new HttpError(500, 'Unable to create payment order. Please try again.');
     }
   });
 
@@ -78,11 +79,30 @@ export function createPaymentsRouter(options: PaymentsRouterOptions = {}): Route
       throw new HttpError(400, 'Invalid payment signature. Verification failed.');
     }
 
-    const planId = body.plan_id || 'starter';
+    const userId = getCurrentUserId();
+    let authoritativePlanId: string;
+    try {
+      authoritativePlanId = await service.resolveAuthorizedOrderPlan(
+        userId,
+        body.razorpay_order_id,
+        body.plan_id,
+        body.razorpay_payment_id,
+      );
+    } catch (error) {
+      if (error instanceof PaymentValidationError) {
+        throw new HttpError(400, error.message);
+      }
+      logger.error(`[payments.verify] Order verification lookup failed: ${errorMessage(error)}`);
+      throw new HttpError(
+        500,
+        'Unable to verify payment right now. If you were charged, your plan will activate automatically.',
+      );
+    }
+
     try {
       const subscription = await service.activateSubscription(
-        getCurrentUserId(),
-        planId,
+        userId,
+        authoritativePlanId,
         body.razorpay_order_id,
         body.razorpay_payment_id,
       );
@@ -98,7 +118,11 @@ export function createPaymentsRouter(options: PaymentsRouterOptions = {}): Route
       if (error instanceof PaymentValidationError) {
         throw new HttpError(400, error.message);
       }
-      throw new HttpError(500, `Failed to activate subscription: ${errorMessage(error)}`);
+      logger.error(`[payments.verify] Failed to activate subscription: ${errorMessage(error)}`);
+      throw new HttpError(
+        500,
+        'Failed to activate subscription. If you were charged, your plan will activate automatically.',
+      );
     }
   });
 
@@ -158,7 +182,15 @@ export function createPaymentsWebhookRouter(options: PaymentsWebhookRouterOption
       const signatureHeader = req.headers['x-razorpay-signature'];
       const signature = Array.isArray(signatureHeader) ? signatureHeader[0] : signatureHeader;
 
-      if (signature) {
+      if (service.requiresWebhookSignature()) {
+        if (!signature) {
+          throw new HttpError(400, 'Missing webhook signature header.');
+        }
+        const isValid = service.verifyWebhookSignature(body, signature);
+        if (!isValid) {
+          throw new HttpError(400, 'Invalid webhook signature.');
+        }
+      } else if (signature) {
         const isValid = service.verifyWebhookSignature(body, signature);
         if (!isValid) {
           throw new HttpError(400, 'Invalid webhook signature.');

@@ -863,6 +863,22 @@ export class FallbackDatabase {
       );
       CREATE INDEX IF NOT EXISTS idx_processed_events_expires_at ON processed_events(expires_at);
       CREATE INDEX IF NOT EXISTS idx_processed_events_user_id ON processed_events(user_id);
+
+      CREATE TABLE IF NOT EXISTS payment_orders (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        plan_id TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'INR',
+        razorpay_order_id TEXT NOT NULL UNIQUE,
+        razorpay_payment_id TEXT UNIQUE,
+        status TEXT NOT NULL DEFAULT 'created',
+        paid_at TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_payment_orders_user_id ON payment_orders(user_id);
+      CREATE INDEX IF NOT EXISTS idx_payment_orders_status ON payment_orders(status);
     `);
 
     // Forward-compatible columns for databases created by older versions.
