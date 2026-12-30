@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { 
   Mail, 
@@ -20,7 +20,8 @@ import {
   ExternalLink,
   ChevronRight,
   Eye,
-  X
+  X,
+  Search
 } from 'lucide-react';
 import { useRecruitment, Candidate } from '@/context/RecruitmentContext';
 import { fetchWithAuth } from '@/lib/apiClient';
@@ -146,6 +147,55 @@ export default function OutreachPage() {
   const [history, setHistory] = useState<OutreachLog[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [previewItem, setPreviewItem] = useState<OutreachLog | null>(null);
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'sent' | 'simulated' | 'failed'>('all');
+  const [historySearch, setHistorySearch] = useState('');
+  const [previewCopied, setPreviewCopied] = useState(false);
+
+  const historyCounts = useMemo(() => {
+    const counts = { all: history.length, sent: 0, simulated: 0, failed: 0 };
+    for (const item of history) {
+      if (item.status === 'sent') counts.sent += 1;
+      else if (item.status === 'simulated') counts.simulated += 1;
+      else counts.failed += 1;
+    }
+    return counts;
+  }, [history]);
+
+  const filteredHistory = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return history.filter((item) => {
+      const normalizedStatus =
+        item.status === 'sent' ? 'sent' : item.status === 'simulated' ? 'simulated' : 'failed';
+      if (historyFilter !== 'all' && normalizedStatus !== historyFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.recipient_email.toLowerCase().includes(q) ||
+        item.subject.toLowerCase().includes(q) ||
+        item.body.toLowerCase().includes(q)
+      );
+    });
+  }, [history, historyFilter, historySearch]);
+
+  useEffect(() => {
+    if (!previewItem && !showConfirmModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPreviewItem(null);
+        setShowConfirmModal(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewItem, showConfirmModal]);
+
+  const handleCopyPreview = () => {
+    if (!previewItem) return;
+    void navigator.clipboard.writeText(`${previewItem.subject}\n\n${previewItem.body}`);
+    setPreviewCopied(true);
+    setTimeout(() => setPreviewCopied(false), 2000);
+  };
 
   const fetchHistory = async () => {
     setLoadingHistory(true);
@@ -504,62 +554,142 @@ export default function OutreachPage() {
             <p>No outreach emails dispatched yet.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-100 text-[10px] font-black uppercase text-slate-400 tracking-wider">
-                  <th className="pb-3 font-black">Date & Time</th>
-                  <th className="pb-3 font-black">Recipient</th>
-                  <th className="pb-3 font-black">Subject</th>
-                  <th className="pb-3 font-black">Delivery Channel</th>
-                  <th className="pb-3 font-black text-right">Details</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {history.map((item) => {
-                  const dateStr = new Date(item.created_at).toLocaleString(undefined, {
-                    month: 'short',
-                    day: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  });
-
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'sent', label: 'Sent' },
+                    { id: 'simulated', label: 'Simulated' },
+                    { id: 'failed', label: 'Failed' },
+                  ] as const
+                ).map((tab) => {
+                  const active = historyFilter === tab.id;
                   return (
-                    <tr key={item.id} className="hover:bg-slate-50/60 transition group">
-                      <td className="py-3 font-medium text-slate-500 whitespace-nowrap">{dateStr}</td>
-                      <td className="py-3 font-bold text-slate-800 whitespace-nowrap">{item.recipient_email}</td>
-                      <td className="py-3 max-w-xs truncate text-slate-600">{item.subject}</td>
-                      <td className="py-3 whitespace-nowrap">
-                        {item.status === 'sent' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                            SMTP Dispatched
-                          </span>
-                        ) : item.status === 'simulated' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                            <Clock className="w-3 h-3 text-indigo-600" />
-                            Simulated Mode
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                            <AlertCircle className="w-3 h-3 text-rose-600" />
-                            Failed
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 text-right whitespace-nowrap">
-                        <button
-                          onClick={() => setPreviewItem(item)}
-                          className="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-indigo-300 text-slate-600 hover:text-indigo-600 text-[11px] font-semibold transition cursor-pointer"
-                        >
-                          View
-                        </button>
-                      </td>
-                    </tr>
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setHistoryFilter(tab.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+                        active
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span
+                        className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                          active ? 'bg-white/20 text-white' : 'bg-white text-slate-500'
+                        }`}
+                      >
+                        {historyCounts[tab.id]}
+                      </span>
+                    </button>
                   );
                 })}
-              </tbody>
-            </table>
+              </div>
+
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Search recipient or subject..."
+                  aria-label="Search outreach log"
+                  className="w-full pl-8 pr-8 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition"
+                />
+                {historySearch && (
+                  <button
+                    type="button"
+                    onClick={() => setHistorySearch('')}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {filteredHistory.length === 0 ? (
+              <div className="py-10 text-center text-slate-400 text-xs space-y-2">
+                <p>No outreach records match your current filters.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHistoryFilter('all');
+                    setHistorySearch('');
+                  }}
+                  className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] transition cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-100 text-[10px] font-black uppercase text-slate-400 tracking-wider">
+                      <th className="pb-3 font-black">Date & Time</th>
+                      <th className="pb-3 font-black">Recipient</th>
+                      <th className="pb-3 font-black">Subject</th>
+                      <th className="pb-3 font-black">Delivery Channel</th>
+                      <th className="pb-3 font-black text-right">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-slate-700">
+                    {filteredHistory.map((item) => {
+                      const dateStr = new Date(item.created_at).toLocaleString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      });
+
+                      return (
+                        <tr key={item.id} className="hover:bg-slate-50/60 transition group">
+                          <td className="py-3 font-medium text-slate-500 whitespace-nowrap">{dateStr}</td>
+                          <td className="py-3 font-bold text-slate-800 whitespace-nowrap">{item.recipient_email}</td>
+                          <td className="py-3 max-w-xs truncate text-slate-600">{item.subject}</td>
+                          <td className="py-3 whitespace-nowrap">
+                            {item.status === 'sent' ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                SMTP Dispatched
+                              </span>
+                            ) : item.status === 'simulated' ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                <Clock className="w-3 h-3 text-indigo-600" />
+                                Simulated Mode
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                <AlertCircle className="w-3 h-3 text-rose-600" />
+                                Failed
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPreviewCopied(false);
+                                setPreviewItem(item);
+                              }}
+                              className="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-indigo-300 text-slate-600 hover:text-indigo-600 text-[11px] font-semibold transition cursor-pointer"
+                            >
+                              View
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -616,15 +746,23 @@ export default function OutreachPage() {
 
       {/* Message Body Preview Modal */}
       {previewItem && (
-        <div className="fixed inset-0 z-50 overflow-hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl border border-slate-200 w-full max-w-lg shadow-2xl p-6 space-y-4 animate-in zoom-in-95 duration-200">
+        <div
+          className="fixed inset-0 z-50 overflow-hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200"
+          onClick={() => setPreviewItem(null)}
+        >
+          <div
+            className="bg-white rounded-3xl border border-slate-200 w-full max-w-lg shadow-2xl p-6 space-y-4 animate-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <Mail className="w-4 h-4 text-indigo-600" />
                 <h3 className="font-extrabold text-sm text-slate-900">Outreach Message Record</h3>
               </div>
               <button
+                type="button"
                 onClick={() => setPreviewItem(null)}
+                aria-label="Close message preview"
                 className="p-1 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -643,8 +781,26 @@ export default function OutreachPage() {
               </div>
             </div>
 
-            <div className="pt-2 flex justify-end">
+            <div className="pt-2 flex items-center justify-between gap-2">
               <button
+                type="button"
+                onClick={handleCopyPreview}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 hover:border-indigo-300 text-slate-700 hover:text-indigo-600 text-xs font-bold transition cursor-pointer"
+              >
+                {previewCopied ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    <span className="text-emerald-700">Copied!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy Message</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
                 onClick={() => setPreviewItem(null)}
                 className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
               >
