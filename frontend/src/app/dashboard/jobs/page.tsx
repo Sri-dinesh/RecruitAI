@@ -20,7 +20,9 @@ import {
   GraduationCap,
   Award,
   AlertCircle,
-  FileDown
+  FileDown,
+  Copy,
+  Check
 } from 'lucide-react';
 import { useRecruitment } from '@/context/RecruitmentContext';
 import AtsExportModal from '@/components/export/AtsExportModal';
@@ -36,6 +38,25 @@ export default function JobsPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [showAtsExport, setShowAtsExport] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [specCopied, setSpecCopied] = useState(false);
+
+  const jdWordCount = jdText.trim() ? jdText.trim().split(/\s+/).length : 0;
+
+  const handleCopySpec = () => {
+    if (!jd) return;
+    const lines = [
+      `Role: ${jd.role}`,
+      `Department: ${jd.department || 'Engineering'} | Company: ${jd.company_name || 'RecruitAI Workspace'}`,
+      `Type: ${jd.employment_type || 'Full-time'} | Location: ${jd.location || 'Remote / Hybrid'}`,
+      `Experience: ${jd.experience_years} Years Min`,
+      jd.required_skills?.length ? `Required Skills: ${jd.required_skills.join(', ')}` : '',
+      jd.preferred_skills?.length ? `Preferred Skills: ${jd.preferred_skills.join(', ')}` : '',
+    ].filter(Boolean);
+    void navigator.clipboard.writeText(lines.join('\n'));
+    setSpecCopied(true);
+    setTimeout(() => setSpecCopied(false), 2000);
+  };
 
   const handleUploadFile = async (file: File) => {
     setIsSubmitting(true);
@@ -145,9 +166,30 @@ export default function JobsPage() {
                       {jd.department || 'Engineering'} • {jd.company_name || 'RecruitAI Workspace'}
                     </p>
                   </div>
-                  <div className="text-right">
-                    <span className="text-xs font-bold text-slate-500 block">Experience</span>
-                    <span className="text-lg font-black text-indigo-600">{jd.experience_years} Years Min</span>
+                  <div className="flex items-start gap-3">
+                    <div className="text-right">
+                      <span className="text-xs font-bold text-slate-500 block">Experience</span>
+                      <span className="text-lg font-black text-indigo-600">{jd.experience_years} Years Min</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCopySpec}
+                      title="Copy job spec summary"
+                      aria-label="Copy job spec summary"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 hover:border-indigo-300 text-slate-600 hover:text-indigo-600 text-[11px] font-bold transition cursor-pointer shrink-0"
+                    >
+                      {specCopied ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          <span className="text-emerald-700">Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
 
@@ -269,13 +311,38 @@ export default function JobsPage() {
 
             {inputMode === 'text' ? (
               <form onSubmit={handleUploadText} className="space-y-4">
-                <textarea
-                  rows={10}
-                  placeholder="Paste complete Job Description here... E.g., Senior Fullstack Engineer. Required skills: Next.js, FastAPI, PostgreSQL, AWS. Minimum 5 years experience..."
-                  value={jdText}
-                  onChange={(e) => setJdText(e.target.value)}
-                  className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition leading-relaxed custom-scrollbar"
-                />
+                <div className="space-y-1.5">
+                  <textarea
+                    rows={10}
+                    placeholder="Paste complete Job Description here... E.g., Senior Fullstack Engineer. Required skills: Next.js, FastAPI, PostgreSQL, AWS. Minimum 5 years experience..."
+                    value={jdText}
+                    onChange={(e) => setJdText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && jdText.trim() && !isSubmitting) {
+                        e.preventDefault();
+                        void handleUploadText(e as unknown as React.FormEvent);
+                      }
+                    }}
+                    className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition leading-relaxed custom-scrollbar"
+                  />
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
+                    <span>
+                      {jdWordCount} word{jdWordCount === 1 ? '' : 's'} · {jdText.length} chars
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {jdText && (
+                        <button
+                          type="button"
+                          onClick={() => setJdText('')}
+                          className="text-slate-500 hover:text-rose-600 font-semibold transition cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                      <span className="hidden sm:inline text-slate-300">Ctrl/⌘+Enter to submit</span>
+                    </div>
+                  </div>
+                </div>
                 <button
                   type="submit"
                   disabled={isSubmitting || !jdText.trim()}
@@ -286,10 +353,40 @@ export default function JobsPage() {
                 </button>
               </form>
             ) : (
-              <div className="p-8 border-2 border-dashed border-slate-200 hover:border-indigo-300 rounded-2xl text-center space-y-3 transition">
-                <UploadCloud className="w-10 h-10 text-indigo-500 mx-auto" />
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!isSubmitting) setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  if (isSubmitting) return;
+                  const file = e.dataTransfer.files?.[0];
+                  if (file) {
+                    const ext = file.name.toLowerCase();
+                    if (ext.endsWith('.pdf') || ext.endsWith('.docx') || ext.endsWith('.txt')) {
+                      void handleUploadFile(file);
+                    } else {
+                      setFeedback({
+                        type: 'error',
+                        message: 'Unsupported file type. Please upload a PDF, DOCX, or TXT file.',
+                      });
+                    }
+                  }
+                }}
+                className={`p-8 border-2 border-dashed rounded-2xl text-center space-y-3 transition ${
+                  isDragging
+                    ? 'border-indigo-500 bg-indigo-50/70'
+                    : 'border-slate-200 hover:border-indigo-300'
+                }`}
+              >
+                <UploadCloud className={`w-10 h-10 mx-auto transition ${isDragging ? 'text-indigo-600 scale-105' : 'text-indigo-500'}`} />
                 <div>
-                  <h4 className="text-xs font-bold text-slate-800">Select Job Description Document</h4>
+                  <h4 className="text-xs font-bold text-slate-800">
+                    {isDragging ? 'Drop your JD file here' : 'Drag & drop or select Job Description'}
+                  </h4>
                   <p className="text-[11px] text-slate-400 mt-1">Supports PDF, DOCX, or TXT</p>
                 </div>
                 <label className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-50 text-indigo-700 rounded-xl text-xs font-bold hover:bg-indigo-100 transition cursor-pointer">
